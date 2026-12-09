@@ -1,0 +1,6 @@
+# Lo único que se publica es la página (index.html) y su configuración pública (config.js).
+.env*
+.vercel
+*.py
+*.csv
+*.xlsx
