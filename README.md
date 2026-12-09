@@ -7,6 +7,7 @@ mostrar un tablero en **Vercel** (página web) que lee los datos en vivo.
 
 | Carpeta / archivo | Qué hace |
 |---|---|
+| `scripts/00_crear_proyecto_supabase.py` | Crea el proyecto en Supabase con tu llave personal y llena el `.env` (contraseña, conexión y llave pública). |
 | `scripts/01_excel_a_csv.py` | Convierte el Excel en CSV limpios (carpeta `datos/`, **no se sube a GitHub**). |
 | `sql/01_tablas.sql` | Crea las tablas con la base completa. Son **privadas**: el público no puede leerlas. |
 | `sql/02_resumenes.sql` | Crea tablas de **cifras resumidas** (por delegación, tipo de pensión, rango de pensión, WhatsApp). Es lo único que la página puede leer. |
@@ -27,6 +28,7 @@ Por eso:
 ## Cómo correrlo
 
 ```bash
+python scripts/00_crear_proyecto_supabase.py   # solo la primera vez
 python scripts/01_excel_a_csv.py "ruta/al/base nacional whatsapp.xlsx" datos
 python scripts/02_cargar_supabase.py
 python scripts/03_config_web.py

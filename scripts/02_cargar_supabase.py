@@ -2,7 +2,7 @@
 Lee la conexión del archivo .env (SUPABASE_DB_URL). Nunca imprime la contraseña.
 Uso: python scripts/02_cargar_supabase.py
 """
-import os, sys, csv, re
+import os, sys, csv, re, time
 from decimal import Decimal
 import psycopg2
 
@@ -28,8 +28,16 @@ def conectar(url):
         sys.exit("Falta poner tu contraseña en lugar de [YOUR-PASSWORD] en el archivo .env.")
     ref = user.split(".", 1)[1] if "." in user else (host.split(".")[1] if host.startswith("db.") else "?")
     print(f"Conectando a Supabase (proyecto {ref}, servidor {host})…")
-    return psycopg2.connect(host=host, port=int(port), dbname=db, user=user, password=pwd,
-                            sslmode="require", connect_timeout=20), ref
+    # Un proyecto recién creado puede tardar unos minutos en aceptar conexiones: se reintenta.
+    for intento in range(1, 13):
+        try:
+            return psycopg2.connect(host=host, port=int(port), dbname=db, user=user, password=pwd,
+                                    sslmode="require", connect_timeout=20), ref
+        except psycopg2.OperationalError as e:
+            if intento == 12:
+                raise
+            print(f"  intento {intento}: aún no conecta ({str(e).strip().splitlines()[0][:120]}); reintento en 20 s")
+            time.sleep(20)
 
 def correr_sql(cur, archivo):
     with open(os.path.join(RAIZ, "sql", archivo), encoding="utf-8") as f:
