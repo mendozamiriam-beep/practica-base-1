@@ -48,15 +48,16 @@
   .tile .val { font-size: 28px; font-weight: 600; margin-top: 2px; }
   .tile.hero .val { font-size: 48px; line-height: 1.05; }
   .tile .nota { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
   section.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 18px 18px 12px; margin-bottom: 18px; }
   section.card h2 { color: var(--title); font-size: 18px; margin: 0 0 4px; }
   section.card .hall { color: var(--hallazgo); font-size: 14px; margin: 0 0 12px; }
   .chart { position: relative; width: 100%; }
-  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart svg { display: block; overflow: visible; }
   .chart text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
   .chart text.val { fill: var(--ink); }
+  .chart text.xl { font-size: 11px; }
   .chart text.in-light { fill: #ffffff; font-weight: 600; }
   .chart .gridline { stroke: var(--grid); stroke-width: 1; }
   .chart .baseline { stroke: var(--axis); stroke-width: 1; }
@@ -176,12 +177,21 @@
     if (w <= 0) return null;
     return el("rect", { x: x, y: y, width: w, height: h, rx: Math.min(4, w / 2), "class": cls }, parent);
   }
-  function niceMax(v) {
-    var p = Math.pow(10, Math.floor(Math.log10(v)));
-    var n = v / p;
-    var s = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
-    return s * p;
+  // Escala con paso redondo (1, 2, 2.5, 5 × 10^k) y máximo = primer múltiplo del paso que cubre el dato.
+  function escala(v) {
+    var raw = v / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), n = raw / p;
+    var step = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
+    var max = Math.ceil(v / step) * step;
+    var compacto = max >= 10000;
+    return { max: max, step: step, ticks: Math.round(max / step),
+             fmt: function (x) { return compacto && x > 0 ? fmt1.format(x / 1000) + " mil" : fmt.format(x); } };
   }
+  // Cada gráfica se dibuja al ancho real de su caja y se vuelve a dibujar si cambia el tamaño de la ventana.
+  var dibujos = [];
+  function dibujar(fn) { dibujos.push(fn); fn(); }
+  var tRes;
+  window.addEventListener("resize", function () { clearTimeout(tRes); tRes = setTimeout(function () { dibujos.forEach(function (f) { f(); }); }, 150); });
+  function ancho(id) { return Math.max(220, Math.floor(document.getElementById(id).clientWidth)); }
   function showTip(evt, lines) {
     tip.replaceChildren();
     lines.forEach(function (l, i) {
@@ -223,39 +233,47 @@
   // Barras horizontales, una sola serie, ordenadas de mayor a menor.
   function barrasH(id, rows, label, value, tipLines, opts) {
     opts = opts || {};
-    var W = 1000, labelW = opts.labelW || 190, valW = 64, rowH = opts.rowH || 26, barT = Math.min(18, rowH - 8);
+    var W = ancho(id), labelW = Math.min(opts.labelW || 170, Math.round(W * 0.42)), valW = 52;
+    var rowH = opts.rowH || 26, barT = Math.min(18, rowH - 8);
+    // Si el nombre más largo no cabe a la izquierda, el nombre va arriba de su barra.
+    var largo = Math.max.apply(null, rows.map(function (r) { return label(r).length; }));
+    var arriba = largo * 6.2 > labelW - 8;
+    if (arriba) { labelW = 0; rowH = 38; barT = 14; }
     var top = 22, H = top + rows.length * rowH + 4;
     var plotW = W - labelW - valW;
-    var max = niceMax(Math.max.apply(null, rows.map(value)));
-    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": opts.aria || "" });
-    for (var i = 0; i <= 4; i++) {
-      var gx = labelW + plotW * i / 4;
+    var esc = escala(Math.max.apply(null, rows.map(value))), max = esc.max;
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "img", "aria-label": opts.aria || "" });
+    var cada = Math.ceil(56 / (plotW / esc.ticks));
+    for (var i = 0; i <= esc.ticks; i++) {
+      var gx = labelW + plotW * i / esc.ticks;
       el("line", { x1: gx, x2: gx, y1: top - 6, y2: H, "class": "gridline" }, svg);
-      txt(svg, gx, 8, fmt.format(max * i / 4), "", i === 0 ? "start" : "middle");
+      if (i % cada === 0) txt(svg, gx, 8, esc.fmt(esc.step * i), "", i === 0 ? "start" : "middle");
     }
     el("line", { x1: labelW, x2: labelW, y1: top - 6, y2: H, "class": "baseline" }, svg);
     rows.forEach(function (r, i) {
       var y = top + i * rowH;
       var g = el("g", { "class": "row" }, svg);
       el("rect", { x: 0, y: y, width: W, height: rowH, "class": "hit" }, g);
-      txt(g, labelW - 8, y + rowH / 2, label(r), "", "end");
+      var yb = arriba ? y + 17 : y + (rowH - barT) / 2;
+      if (arriba) txt(g, 0, y + 8, label(r), "");
+      else txt(g, labelW - 8, y + rowH / 2, label(r), "", "end");
       var w = plotW * value(r) / max;
-      barH(g, labelW, y + (rowH - barT) / 2, w, barT, "bar");
-      txt(g, labelW + w + 6, y + rowH / 2, fmt.format(value(r)), "val");
+      barH(g, labelW, yb, w, barT, "bar");
+      txt(g, labelW + w + 6, yb + barT / 2, fmt.format(value(r)), "val");
       hover(g, tipLines(r));
     });
     document.getElementById(id).replaceChildren(svg);
   }
 
   function columnas(id, rows, label, value, tipLines, aria) {
-    var W = 520, H = 300, left = 48, right = 8, top = 22, bottom = 52;
+    var W = ancho(id), H = 300, left = 52, right = 8, top = 22, bottom = 44;
     var plotW = W - left - right, plotH = H - top - bottom;
-    var max = niceMax(Math.max.apply(null, rows.map(value)));
-    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": aria });
-    for (var i = 0; i <= 4; i++) {
-      var gy = top + plotH - plotH * i / 4;
+    var esc = escala(Math.max.apply(null, rows.map(value))), max = esc.max;
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "img", "aria-label": aria });
+    for (var i = 0; i <= esc.ticks; i++) {
+      var gy = top + plotH - plotH * i / esc.ticks;
       if (i > 0) el("line", { x1: left, x2: W - right, y1: gy, y2: gy, "class": "gridline" }, svg);
-      txt(svg, left - 6, gy, fmt.format(max * i / 4), "", "end");
+      txt(svg, left - 6, gy, esc.fmt(esc.step * i), "", "end");
     }
     var band = plotW / rows.length, colW = Math.min(24, band - 8);
     rows.forEach(function (r, i) {
@@ -266,8 +284,8 @@
       barV(g, x + (band - colW) / 2, top + plotH, colW, h, "bar");
       txt(g, x + band / 2, top + plotH - h - 9, fmt.format(value(r)), "val", "middle");
       var lab = label(r).split(" ");
-      txt(g, x + band / 2, top + plotH + 14, lab[0], "", "middle");
-      if (lab.length > 1) txt(g, x + band / 2, top + plotH + 29, lab.slice(1).join(" "), "", "middle");
+      txt(g, x + band / 2, top + plotH + 14, lab[0], "xl", "middle");
+      if (lab.length > 1) txt(g, x + band / 2, top + plotH + 28, lab.slice(1).join(" "), "xl", "middle");
       hover(g, tipLines(r));
     });
     el("line", { x1: left, x2: W - right, y1: top + plotH, y2: top + plotH, "class": "baseline" }, svg);
@@ -276,13 +294,14 @@
 
   // Barra segmentada alta (28px): una por hoja, partes Con / Sin WhatsApp.
   function segmentadas(id, hojas) {
-    var W = 1000, labelW = 120, rowH = 46, barT = 28, top = 6, gap = 2;
+    var W = ancho(id), angosto = W < 480, labelW = angosto ? 0 : 112, rowH = angosto ? 64 : 46, barT = 28, top = 6, gap = 2;
     var H = top + hojas.length * rowH;
     var plotW = W - labelW;
-    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Porcentaje de teléfonos con y sin WhatsApp por hoja" });
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "img", "aria-label": "Porcentaje de teléfonos con y sin WhatsApp por hoja" });
     hojas.forEach(function (h, i) {
       var y = top + i * rowH;
-      txt(svg, 0, y + barT / 2, "Hoja " + h.hoja + " (" + fmt.format(h.total) + ")", "");
+      if (angosto) { txt(svg, 0, y + 8, "Hoja " + h.hoja + " (" + fmt.format(h.total) + " teléfonos)", ""); y += 20; }
+      else txt(svg, 0, y + barT / 2, "Hoja " + h.hoja + " (" + fmt.format(h.total) + ")", "");
       var x = labelW;
       [["con", "seg1"], ["sin", "seg2"]].forEach(function (p, j) {
         var d = h[p[0]];
@@ -290,8 +309,8 @@
         var w = plotW * d.registros / h.total - (j === 0 ? gap : 0);
         var g = el("g", { "class": "row" }, svg);
         rectR(g, x, y, w, barT, p[1]);
-        var etiqueta = fmt1.format(d.pct) + " %";
-        if (w > 70) txt(g, x + 10, y + barT / 2, etiqueta, "in-light");
+        var etiqueta = fmt1.format(d.pct_hoja) + " %";
+        if (w >= etiqueta.length * 7 + 16) txt(g, x + 10, y + barT / 2, etiqueta, "in-light");
         hover(g, [etiqueta + " · " + fmt.format(d.registros) + " teléfonos", d.estatus + " · hoja " + h.hoja]);
         x += w + gap;
       });
@@ -352,11 +371,11 @@
     document.getElementById("hall-deleg").textContent =
       "Las cuatro delegaciones de la Ciudad de México suman " + fmt.format(cdmx) + " registros (" +
       fmt1.format(100 * cdmx / g.registros) + " % de la base); le siguen Estado de México y Veracruz.";
-    barrasH("ch-deleg", deleg, function (d) { return d.delegacion_corta; }, function (d) { return d.registros; },
+    dibujar(function () { barrasH("ch-deleg", deleg, function (d) { return d.delegacion_corta; }, function (d) { return d.registros; },
       function (d) { return [fmt.format(d.registros) + " registros (" + fmt1.format(d.pct_registros) + " %)", d.delegacion_corta,
         "Mujeres: " + (d.pct_mujeres == null ? "s/d" : fmt1.format(d.pct_mujeres) + " %"),
         "Pensión neta mediana: " + monto(d.neto_mediana)]; },
-      { aria: "Registros por delegación, de mayor a menor", rowH: 22 });
+      { aria: "Registros por delegación, de mayor a menor", rowH: 22 }); });
     tabla("tb-deleg", [
       { t: "Delegación", f: function (d) { return d.delegacion_corta; } },
       { t: "Registros", n: 1, f: function (d) { return fmt.format(d.registros); } },
@@ -369,10 +388,10 @@
     var top1 = tipo[0];
     document.getElementById("hall-tipo").textContent =
       fmt1.format(top1.pct_registros) + " % de los registros son por " + top1.tipo_corto.toLowerCase() + ".";
-    barrasH("ch-tipo", tipo, function (d) { return d.tipo_corto; }, function (d) { return d.registros; },
+    dibujar(function () { barrasH("ch-tipo", tipo, function (d) { return d.tipo_corto; }, function (d) { return d.registros; },
       function (d) { return [fmt.format(d.registros) + " registros (" + fmt1.format(d.pct_registros) + " %)", d.tipo_corto,
         "Pensión neta mediana: " + monto(d.neto_mediana)]; },
-      { aria: "Registros por tipo de pensión", labelW: 270, rowH: 30 });
+      { aria: "Registros por tipo de pensión", labelW: 200, rowH: 30 }); });
     tabla("tb-tipo", [
       { t: "Tipo de pensión", f: function (d) { return d.tipo_corto; } },
       { t: "Registros", n: 1, f: function (d) { return fmt.format(d.registros); } },
@@ -384,9 +403,13 @@
     var mayor = neto.slice().sort(function (a, b) { return b.registros - a.registros; })[0];
     document.getElementById("hall-neto").textContent =
       "El rango más común es de " + mayor.rango + " pesos al mes (" + fmt1.format(mayor.pct_registros) + " % de los registros).";
-    columnas("ch-neto", neto, function (d) { return d.rango; }, function (d) { return d.registros; },
-      function (d) { return [fmt.format(d.registros) + " registros (" + fmt1.format(d.pct_registros) + " %)", "Pensión neta de " + d.rango]; },
-      "Registros por rango de pensión neta mensual");
+    dibujar(function () {
+      var tipNeto = function (d) { return [fmt.format(d.registros) + " registros (" + fmt1.format(d.pct_registros) + " %)", "Pensión neta de " + d.rango]; };
+      // En pantallas angostas las columnas no dejan espacio a sus etiquetas: se dibujan como barras horizontales, en el mismo orden.
+      if (ancho("ch-neto") < 440) barrasH("ch-neto", neto, function (d) { return d.rango; }, function (d) { return d.registros; }, tipNeto,
+        { aria: "Registros por rango de pensión neta mensual", labelW: 100, rowH: 26 });
+      else columnas("ch-neto", neto, function (d) { return d.rango; }, function (d) { return d.registros; }, tipNeto,
+        "Registros por rango de pensión neta mensual"); });
     tabla("tb-neto", [
       { t: "Rango (pesos al mes)", f: function (d) { return d.rango; } },
       { t: "Registros", n: 1, f: function (d) { return fmt.format(d.registros); } },
@@ -406,7 +429,7 @@
     document.getElementById("hall-wa").textContent =
       "De " + fmt.format(tot) + " teléfonos revisados, " + fmt.format(totCon) + " tienen WhatsApp (" +
       fmt1.format(100 * totCon / tot) + " %).";
-    segmentadas("ch-wa", hojas);
+    dibujar(function () { segmentadas("ch-wa", hojas); });
     tabla("tb-wa", [
       { t: "Hoja", f: function (d) { return d.hoja; } },
       { t: "Estatus", f: function (d) { return d.estatus; } },
