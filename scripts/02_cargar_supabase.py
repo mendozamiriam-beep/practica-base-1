@@ -180,8 +180,11 @@ def main():
     med = base.sql("select neto_mediana::text as m from public.resumen_general")[0][0]
     check("tablero(): mediana neta = resumen_general", Decimal(med), Decimal(str(tab["general"]["neto_mediana"])))
     chico = json.loads(base.sql("select public.tablero(p_tipo => 'INVALIDEZ CUENTA INDIVIDUAL')::text as t")[0][0])
-    check("tablero(grupo de 1): sin mediana ni rangos", (1, None, None),
-          (chico["general"]["registros"], chico["general"]["neto_mediana"], chico["por_rango"]))
+    check("tablero(grupo de 1): solo el conteo (sin montos, sexo, rangos ni delegaciones)", (1, None, None, None, None),
+          (chico["general"]["registros"], chico["general"]["neto_mediana"], chico["general"]["mujeres"],
+           chico["por_rango"], chico["por_delegacion"]))
+    # La gráfica de tipos no aplica su propio filtro: muestra el desglose nacional (31,619 registros), que sí es válido.
+    check("tablero(grupo de 1): tipos = desglose nacional", len(pen), sum(d["registros"] for d in chico["por_tipo"]))
     mujeres_cdmx = base.sql("select count(*) as n from public.pensionados where ent_pen_des = 'DELEGACION EN LA ZONA ORIENTE DEL D.F.' and sexo = 'MUJER'")[0][0]
     filtro = json.loads(base.sql("select public.tablero(p_delegacion => 'DELEGACION EN LA ZONA ORIENTE DEL D.F.', p_sexo => 'MUJER')::text as t")[0][0])
     check("tablero(CDMX oriente, mujeres): registros", int(mujeres_cdmx), filtro["general"]["registros"])

@@ -1,7 +1,8 @@
 -- Paso 2c. Función del tablero interactivo: public.tablero(delegación, tipo de pensión, sexo).
 -- La página la llama con la llave pública cada vez que cambia un filtro, y Supabase recalcula las cifras en vivo.
 -- Devuelve SOLO cifras agregadas (conteos, medianas y rangos), nunca filas de personas.
--- Regla de privacidad: si un grupo tiene menos de 10 registros no se dan montos, medianas ni la distribución por rango.
+-- Regla de privacidad: si un grupo tiene menos de 10 registros no se dan montos, medianas, distribución por rango
+-- ni desgloses (sexo, delegación, tipo): solo cuántos registros tiene. Así nadie puede ver los rasgos de una persona.
 -- Corre como su dueño (security definer) para poder leer las tablas privadas sin abrirlas al público.
 
 create or replace function public.tablero(
@@ -35,16 +36,17 @@ select jsonb_build_object(
     select jsonb_build_object(
       'registros', count(*),
       'nss_unicos', count(distinct nss),
-      'mujeres', count(*) filter (where sexo = 'MUJER'),
-      'hombres', count(*) filter (where sexo = 'HOMBRE'),
-      'sexo_sin_dato', count(*) filter (where sexo = 'SIN DATO'),
+      'mujeres', case when count(*) >= 10 then count(*) filter (where sexo = 'MUJER') end,
+      'hombres', case when count(*) >= 10 then count(*) filter (where sexo = 'HOMBRE') end,
+      'sexo_sin_dato', case when count(*) >= 10 then count(*) filter (where sexo = 'SIN DATO') end,
       'neto_p25', case when count(*) >= 10 then round(percentile_cont(0.25) within group (order by neto_pagar)::numeric, 2) end,
       'neto_mediana', case when count(*) >= 10 then round(percentile_cont(0.50) within group (order by neto_pagar)::numeric, 2) end,
       'neto_p75', case when count(*) >= 10 then round(percentile_cont(0.75) within group (order by neto_pagar)::numeric, 2) end,
       'anios_serv_mediana', case when count(*) >= 10 then percentile_cont(0.5) within group (order by tiempo_serv) end)
     from f),
   'por_delegacion', (
-    select coalesce(jsonb_agg(to_jsonb(x) order by x.registros desc, x.delegacion_corta), '[]'::jsonb)
+    select case when (select count(*) from fd) < 10 then null
+                else coalesce(jsonb_agg(to_jsonb(x) order by x.registros desc, x.delegacion_corta), '[]'::jsonb) end
     from (
       select d.delegacion, d.delegacion_corta, count(fd.delegacion) as registros,
              case when count(fd.delegacion) >= 10
@@ -54,7 +56,8 @@ select jsonb_build_object(
       group by d.delegacion, d.delegacion_corta
     ) x),
   'por_tipo', (
-    select coalesce(jsonb_agg(to_jsonb(x) order by x.registros desc, x.tipo_corto), '[]'::jsonb)
+    select case when (select count(*) from ft) < 10 then null
+                else coalesce(jsonb_agg(to_jsonb(x) order by x.registros desc, x.tipo_corto), '[]'::jsonb) end
     from (
       select t.tipo, t.tipo_corto, count(ft.tipo) as registros,
              case when count(ft.tipo) >= 10
@@ -80,7 +83,7 @@ select jsonb_build_object(
 $$;
 
 comment on function public.tablero(text, text, text) is
-  'Cifras agregadas para el tablero de Vercel. Sin filas de personas; montos y rangos solo para grupos de 10 o más registros.';
+  'Cifras agregadas para el tablero de Vercel. Sin filas de personas; montos, rangos y desgloses solo para grupos de 10 o más registros.';
 
 revoke all on function public.tablero(text, text, text) from public;
 grant execute on function public.tablero(text, text, text) to anon, authenticated;

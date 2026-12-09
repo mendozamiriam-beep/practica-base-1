@@ -22,6 +22,6 @@ if key.startswith("eyJ") and '"service_role"' in __import__("base64").urlsafe_b6
     sys.exit("Esa es la llave service_role (secreta). Usa la publishable/anon.")
 cfg = {"url": f"https://{ref}.supabase.co", "key": key}
 with open(os.path.join(RAIZ, "web", "config.js"), "w", encoding="utf-8") as f:
-    f.write("// Generado por scripts/03_config_web.py. Valores públicos: la llave solo lee tablas de resumen.\n")
+    f.write("// Generado por scripts/03_config_web.py. Valores públicos: la llave solo ve cifras resumidas (tablas resumen_* y la función tablero).\n")
     f.write("window.SUPABASE_CONFIG = " + json.dumps(cfg, indent=2) + ";\n")
 print("web/config.js listo para", cfg["url"])
