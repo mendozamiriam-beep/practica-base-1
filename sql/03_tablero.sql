@@ -44,6 +44,9 @@ select jsonb_build_object(
       'neto_p75', case when count(*) >= 10 then round(percentile_cont(0.75) within group (order by neto_pagar)::numeric, 2) end,
       'anios_serv_mediana', case when count(*) >= 10 then percentile_cont(0.5) within group (order by tiempo_serv) end)
     from f),
+  -- Mediana del país con los demás filtros (sin el de delegación): línea de referencia de la gráfica de puntos.
+  'neto_mediana_pais', (
+    select case when count(*) >= 10 then round(percentile_cont(0.5) within group (order by neto_pagar)::numeric, 2) end from fd),
   'por_delegacion', (
     select case when (select count(*) from fd) < 10 then null
                 else coalesce(jsonb_agg(to_jsonb(x) order by x.registros desc, x.delegacion_corta), '[]'::jsonb) end

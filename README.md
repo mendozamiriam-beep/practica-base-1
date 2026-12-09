@@ -12,21 +12,24 @@ para compartir esa vista.
 | Carpeta / archivo | Qué hace |
 |---|---|
 | `scripts/00_crear_proyecto_supabase.py` | Crea el proyecto en Supabase con tu llave personal y llena el `.env` (contraseña, conexión y llave pública). |
-| `scripts/01_excel_a_csv.py` | Convierte el Excel en CSV limpios (carpeta `datos/`, **no se sube a GitHub**). |
-| `sql/01_tablas.sql` | Crea las tablas con la base completa. Son **privadas**: el público no puede leerlas. |
+| `scripts/01_excel_a_csv.py` | Convierte el Excel en CSV limpios (carpeta `datos/`, **no se sube a GitHub**) y **quita los datos que identifican a las personas**. |
+| `sql/01_tablas.sql` | Crea las tablas de la base, sin datos que identifiquen a las personas. Son **privadas**: el público no puede leerlas. |
 | `sql/02_resumenes.sql` | Crea tablas de **cifras resumidas** (por delegación, tipo de pensión, rango de pensión, WhatsApp). Es lo único que la página puede leer. |
 | `sql/03_tablero.sql` | Función `tablero(delegación, tipo, sexo)` que la página llama con cada filtro. Solo devuelve cifras agregadas. |
-| `scripts/02_cargar_supabase.py` | Sube los CSV a Supabase (conexión directa o por la API, sin contraseña), crea resúmenes y función, y **verifica** conteos, sumas, la función y que la llave pública no pueda leer los datos personales. |
+| `scripts/02_cargar_supabase.py` | Sube los CSV a Supabase (conexión directa o por la API, sin contraseña), crea resúmenes y función, y **verifica** conteos, sumas, la función que no exista ninguna columna con datos personales y que la llave pública no pueda leer las tablas de la base. |
 | `scripts/03_config_web.py` | Escribe `web/config.js` con la dirección de Supabase y la llave pública. |
 | `web/` | La página del tablero que se publica en Vercel. |
 
 ## Privacidad
 
-La base original contiene datos personales (CURP, NSS, nombres, teléfonos, domicilios).
+El Excel original contiene datos personales (CURP, NSS, nombres, teléfonos, una columna de usuario y domicilios).
 Por eso:
 
+- **Esos datos no se suben a Supabase.** El paso 1 los quita y deja solo dos marcas que no identifican a nadie:
+  si el registro tenía teléfono de 10 dígitos (`telefono_10_digitos`) y si tenía domicilio (`tiene_domicilio`).
+  De las hojas de WhatsApp solo se guarda la hoja, la fila y si el número tiene WhatsApp, no el número.
 - El Excel y los CSV **nunca** se suben a este repositorio (`.gitignore`).
-- En Supabase esas tablas tienen la seguridad por filas encendida y sin permisos para el público.
+- En Supabase las tablas de la base tienen la seguridad por filas encendida y sin permisos para el público.
 - La página solo lee totales por grupo. Si un grupo tiene menos de 10 registros, solo se muestra cuántos son:
   sin montos, medianas, rangos ni desgloses por sexo o delegación (por ejemplo, un tipo de pensión con 1 solo registro).
 - Las contraseñas viven en el archivo `.env`, que tampoco se sube. Ver `.env.ejemplo`.

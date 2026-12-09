@@ -22,6 +22,8 @@
     --s1-hover: #4a95cc;
     --s2-hover: #f68b55;
     --accent: #c0392b;
+    /* Dona de tipo de pensión: 5 tonos validados (daltonismo y contraste), color fijo por tipo */
+    --c1: #2c7fb8; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac;
   }
   @media (prefers-color-scheme: dark) {
     :root:where(:not([data-theme="light"])) {
@@ -30,6 +32,7 @@
       --title: #e6edf3; --hallazgo: #a7b0b8; --grid: #303030; --axis: #474747;
       --ring: rgba(255,255,255,0.10); --wash: rgba(74,159,220,0.14);
       --s1: #4a9fdc; --s2: #e76624; --s1-hover: #6cb3e6; --s2-hover: #ee8550;
+      --c1: #4a9fdc; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b;
     }
   }
   * { box-sizing: border-box; }
@@ -97,6 +100,28 @@
   .chart .seg1 { fill: var(--s1); } .chart .seg2 { fill: var(--s2); }
   .chart g.row:hover .seg1, .chart g.row:focus-visible .seg1 { fill: var(--s1-hover); }
   .chart g.row:hover .seg2, .chart g.row:focus-visible .seg2 { fill: var(--s2-hover); }
+  .chart .slice { stroke: var(--surface); stroke-width: 2; }
+  .chart g.row:hover .slice, .chart g.row:focus-visible .slice { filter: brightness(1.1); }
+  .chart g.row.atenuada .slice, .chart g.row.atenuada .dot { opacity: .28; }
+  .chart text.centro { fill: var(--ink); font-size: 22px; font-weight: 700; }
+  .chart text.centro-sub { fill: var(--ink-2); font-size: 12px; }
+  .chart .fila-guia { stroke: var(--grid); stroke-width: 1; }
+  .chart .dot { fill: var(--s1); stroke: var(--surface); stroke-width: 2; }
+  .chart g.row:hover .dot, .chart g.row:focus-visible .dot { fill: var(--s1-hover); }
+  .chart .ref { stroke: var(--ink-2); stroke-width: 1.5; }
+  .chart text.ref-txt { fill: var(--ink); font-weight: 600; }
+  .dona-caja { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
+  .leyenda-dona { list-style: none; margin: 0; padding: 0; flex: 1 1 220px; min-width: 0; }
+  .leyenda-dona button { display: grid; grid-template-columns: 12px 1fr auto auto; gap: 8px; align-items: center; width: 100%;
+                         font: inherit; font-size: 13px; color: var(--ink); background: none; border: 0; border-radius: 6px;
+                         padding: 5px 6px; text-align: left; cursor: pointer; }
+  .leyenda-dona button:hover { background: var(--wash); }
+  .leyenda-dona .sw { width: 12px; height: 12px; border-radius: 3px; }
+  .leyenda-dona .num { font-variant-numeric: tabular-nums; text-align: right; }
+  .leyenda-dona .pc { font-variant-numeric: tabular-nums; text-align: right; color: var(--ink-2); min-width: 52px; }
+  .leyenda-dona.con-filtro button[aria-pressed="false"] { opacity: .45; }
+  .leyenda-dona button[aria-pressed="true"] { font-weight: 700; background: var(--wash); }
+  .nota-chart { font-size: 12px; color: var(--ink-2); margin: 6px 0 0; }
   .legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); margin: 0 0 8px; }
   .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--k); }
   details { margin-top: 6px; font-size: 13px; }
@@ -118,7 +143,7 @@
     <div class="marca"><b>TESEO DATA</b> Lab · Práctica base 1</div>
     <div class="filete"></div>
     <h1>Pensionados y verificación de WhatsApp</h1>
-    <p class="sub">Tablero interactivo conectado en vivo a Supabase. Solo muestra cifras por grupo: ningún dato personal sale de la base, y en grupos de menos de 10 registros no se muestran montos.</p>
+    <p class="sub">Tablero interactivo conectado en vivo a Supabase. Solo muestra cifras por grupo. La base no guarda CURP, NSS, nombres, teléfonos ni domicilios, y en grupos de menos de 10 registros no se muestran montos.</p>
   </header>
   <div class="estado" id="estado" role="status">Cargando datos desde Supabase…</div>
 
@@ -133,7 +158,7 @@
   </section>
 
   <h2 class="seccion">Pensionados de la base</h2>
-  <p class="seccion">Hoja «pensionadosdirectos», corte de marzo de 2025. Usa los filtros o haz clic en una barra de delegación o de tipo de pensión.</p>
+  <p class="seccion">Hoja «pensionadosdirectos», corte de marzo de 2025. Usa los filtros o haz clic en una barra, un punto o la dona.</p>
 
   <div class="filtros" role="group" aria-label="Filtros del tablero">
     <label>Delegación
@@ -164,11 +189,20 @@
       <details><summary>Ver tabla</summary><div id="tb-deleg"></div></details>
     </section>
 
+    <section class="card">
+      <h3>Pensión neta mensual mediana por delegación</h3>
+      <p class="hall" id="hall-puntos"></p>
+      <p class="pista">Cada punto es una delegación; la línea vertical es la mediana del país. Clic en un punto para filtrar.</p>
+      <div class="chart" id="ch-puntos"></div>
+      <p class="nota-chart" id="nota-puntos"></p>
+      <details><summary>Ver tabla</summary><div id="tb-puntos"></div></details>
+    </section>
+
     <div class="grid2">
       <section class="card">
-        <h3>Registros por tipo de pensión</h3>
+        <h3>Composición por tipo de pensión</h3>
         <p class="hall" id="hall-tipo"></p>
-        <p class="pista">Clic en una barra para filtrar por ese tipo.</p>
+        <p class="pista">Clic en la dona o en la leyenda para filtrar por ese tipo.</p>
         <div class="chart" id="ch-tipo"></div>
         <details><summary>Ver tabla</summary><div id="tb-tipo"></div></details>
       </section>
@@ -183,7 +217,7 @@
 
   <footer>
     Fuente: base nacional whatsapp.xlsx (hoja «pensionadosdirectos», corte marzo de 2025; hojas «1» y «2» de verificación de WhatsApp), cargada en Supabase.
-    Análisis TESEO Data Lab. «Registros» cuenta filas de la base: hay NSS y teléfonos repetidos, así que no equivale a personas únicas.
+    Análisis TESEO Data Lab. «Registros» cuenta filas de la base: el Excel trae personas y teléfonos repetidos, así que no equivale a personas únicas.
     Medianas y rangos de pensión con la pensión neta a pagar (neto_pagar).
   </footer>
 </div>
@@ -202,6 +236,7 @@
   var estado = { d: "", t: "", s: "" };          // filtros actuales (valores tal como están en la base)
   var nombres = { d: {}, t: {} };                 // valor de la base -> nombre corto
   var totalBase = null, ultimo = null, pedido = 0;
+  var colorTipo = {};                             // color fijo por tipo de pensión (sigue a la categoría, no a su lugar)
 
   function monto(v) { return v == null ? "s/d" : pesos.format(v); }
   function pct(x) { return x > 0 && x < 0.05 ? "menos de 0.1" : fmt1.format(x); }
@@ -361,27 +396,127 @@
     document.getElementById(id).replaceChildren(svg);
   }
 
-  // Barra segmentada alta (28px): una por hoja, partes Con / Sin WhatsApp.
-  function segmentadas(id, hojas) {
-    var W = ancho(id), angosto = W < 480, labelW = angosto ? 0 : 112, rowH = angosto ? 64 : 46, barT = 28, top = 6, gap = 2;
-    var H = top + hojas.length * rowH, plotW = W - labelW;
-    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "group", "aria-label": "Porcentaje de teléfonos con y sin WhatsApp por hoja" });
+  // ---------- Dona ----------
+  // Ángulos en radianes, desde las 12 en punto y en el sentido del reloj.
+  function arco(cx, cy, R, r, a0, a1) {
+    var p = function (rad, ang) { return (cx + rad * Math.sin(ang)).toFixed(2) + "," + (cy - rad * Math.cos(ang)).toFixed(2); };
+    var grande = a1 - a0 > Math.PI ? 1 : 0;
+    return "M" + p(R, a0) + "A" + R + "," + R + " 0 " + grande + " 1 " + p(R, a1) +
+           "L" + p(r, a1) + "A" + r + "," + r + " 0 " + grande + " 0 " + p(r, a0) + "Z";
+  }
+  // items: [{key, label, value, color}]; o: {elegido, onPick(d, elegida), tip(d, elegida)}
+  function dona(svg, cx, cy, R, r, items, o) {
+    var total = items.reduce(function (a, d) { return a + d.value; }, 0), a = 0;
+    if (!total) return;
+    items.forEach(function (d) {
+      if (d.value <= 0) return;
+      var frac = d.value / total, a1 = a + frac * 2 * Math.PI;
+      var g = el("g", { "class": "row" }, svg);
+      var elegida = !!o.elegido && d.key === o.elegido;
+      if (o.elegido) g.classList.add(elegida ? "elegida" : "atenuada");
+      var path = frac > 0.9999 ? arco(cx, cy, R, r, 0, Math.PI) + arco(cx, cy, R, r, Math.PI, 2 * Math.PI) : arco(cx, cy, R, r, a, a1);
+      el("path", { d: path, "class": "slice", style: "fill:" + d.color }, g);
+      interactivo(g, o.tip(d, elegida), o.onPick ? function () { o.onPick(d, elegida); } : null, elegida);
+      a = a1;
+    });
+  }
+
+  // WhatsApp: una dona por hoja, con el porcentaje «con WhatsApp» al centro.
+  function donasWA(id, hojas) {
+    var W = ancho(id), n = hojas.length, cada = W / n;
+    var R = Math.max(48, Math.min(78, (cada - 24) / 2)), r = R * 0.64, H = 2 * R + (r >= 46 ? 44 : 60);
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "group", "aria-label": "Porcentaje de teléfonos con y sin WhatsApp, una dona por hoja" });
     hojas.forEach(function (h, i) {
-      var y = top + i * rowH;
-      if (angosto) { txt(svg, 0, y + 8, "Hoja " + h.hoja + " (" + fmt.format(h.total) + " teléfonos)", ""); y += 20; }
-      else txt(svg, 0, y + barT / 2, "Hoja " + h.hoja + " (" + fmt.format(h.total) + ")", "");
-      var x = labelW;
-      [["con", "seg1"], ["sin", "seg2"]].forEach(function (p, j) {
-        var d = h[p[0]];
-        if (!d || d.registros === 0) return;
-        var w = plotW * d.registros / h.total - (j === 0 ? gap : 0);
-        var g = el("g", { "class": "row" }, svg);
-        rectR(g, x, y, w, barT, p[1]);
-        var etiqueta = fmt1.format(d.pct_hoja) + " %";
-        if (w >= etiqueta.length * 7 + 16) txt(g, x + 10, y + barT / 2, etiqueta, "in-light");
-        interactivo(g, [etiqueta + " · " + fmt.format(d.registros) + " teléfonos", d.estatus + " · hoja " + h.hoja], null, false);
-        x += w + gap;
-      });
+      var cx = cada * i + cada / 2, cy = R + 4;
+      var con = h.con ? h.con.registros : 0, sin = h.sin ? h.sin.registros : 0;
+      var items = [{ key: "con", label: "Con WhatsApp", value: con, color: "var(--s1)" },
+                   { key: "sin", label: "Sin WhatsApp", value: sin, color: "var(--s2)" }];
+      dona(svg, cx, cy, R, r, items, { tip: function (d) {
+        return [fmt1.format(100 * d.value / h.total) + " % · " + fmt.format(d.value) + " teléfonos", d.label + " · hoja " + h.hoja]; } });
+      var cabe = r >= 46;                                   // ¿cabe «con WhatsApp» dentro del hueco?
+      txt(svg, cx, cabe ? cy - 7 : cy, fmt1.format(100 * con / h.total) + " %", "centro", "middle");
+      if (cabe) txt(svg, cx, cy + 15, "con WhatsApp", "centro-sub", "middle");
+      txt(svg, cx, 2 * R + 26, "Hoja " + h.hoja + " · " + fmt.format(h.total) + " teléfonos", "", "middle");
+      if (!cabe) txt(svg, cx, 2 * R + 44, fmt1.format(100 * con / h.total) + " % con WhatsApp", "centro-sub", "middle");
+    });
+    document.getElementById(id).replaceChildren(svg);
+  }
+
+  // Tipo de pensión: dona + leyenda con cifras. Dona y leyenda filtran el tablero.
+  function donaTipo(id, tipo, totT, colores) {
+    var W = ancho(id), R = Math.max(60, Math.min(92, (Math.min(W, 250) - 12) / 2)), r = R * 0.62, S = 2 * R + 8;
+    var svg = el("svg", { viewBox: "0 0 " + S + " " + S, width: S, height: S, role: "group", "aria-label": "Composición de los registros por tipo de pensión" });
+    var items = tipo.map(function (d) { return { key: d.tipo, label: d.tipo_corto, value: d.registros, color: colores[d.tipo] || "var(--c5)", d: d }; });
+    var pick = function (d, elegida) { cambiar("t", elegida ? "" : d.key); };
+    var tipDe = function (d, elegida) {
+      return [fmt.format(d.value) + " registros (" + pct(totT ? 100 * d.value / totT : 0) + " %)", d.label,
+              "Pensión neta mediana: " + (d.d.neto_mediana == null ? "s/d (menos de 10)" : monto(d.d.neto_mediana)),
+              elegida ? "Clic para quitar el filtro" : "Clic para filtrar"]; };
+    dona(svg, S / 2, S / 2, R, r, items, { elegido: estado.t, onPick: pick, tip: tipDe });
+    txt(svg, S / 2, S / 2 - 7, fmt.format(totT), "centro", "middle");
+    txt(svg, S / 2, S / 2 + 15, "registros", "centro-sub", "middle");
+    var ul = document.createElement("ul");
+    ul.className = "leyenda-dona" + (estado.t ? " con-filtro" : "");
+    items.forEach(function (d) {
+      var elegida = estado.t === d.key;
+      var li = document.createElement("li"), b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("aria-pressed", elegida ? "true" : "false");
+      b.setAttribute("aria-label", tipDe(d, elegida).join(". "));
+      var sw = document.createElement("span"); sw.className = "sw"; sw.style.background = d.color;
+      var nm = document.createElement("span"); nm.textContent = d.label;
+      var nu = document.createElement("span"); nu.className = "num"; nu.textContent = fmt.format(d.value);
+      var pc = document.createElement("span"); pc.className = "pc"; pc.textContent = pct(totT ? 100 * d.value / totT : 0) + " %";
+      b.append(sw, nm, nu, pc);
+      b.addEventListener("click", function () { pick(d, elegida); });
+      li.appendChild(b); ul.appendChild(li);
+    });
+    var caja = document.createElement("div"); caja.className = "dona-caja";
+    caja.append(svg, ul);
+    document.getElementById(id).replaceChildren(caja);
+  }
+
+  // Gráfica de puntos: un punto por fila en una escala de pesos que no empieza en cero, con línea de referencia.
+  // o: {label, value, key, elegido, onPick, tip, ref, refTxt, aria}
+  function puntos(id, rows, o) {
+    var W = ancho(id), labelW = Math.min(150, Math.round(W * 0.4)), right = 78, rowH = 22, top = 28;
+    var largo = Math.max.apply(null, rows.map(function (r) { return o.label(r).length; }));
+    var arriba = largo * 6.2 > labelW - 8;
+    if (arriba) { labelW = 0; rowH = 34; }
+    var H = top + rows.length * rowH + 26, x0 = labelW + 10, plotW = W - x0 - right;
+    var vals = rows.map(o.value).concat(o.ref != null ? [o.ref] : []);
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    var raw = Math.max((hi - lo) / 4, 1), pw = Math.pow(10, Math.floor(Math.log10(raw))), nn = raw / pw;
+    var step = (nn <= 1 ? 1 : nn <= 2 ? 2 : nn <= 2.5 ? 2.5 : nn <= 5 ? 5 : 10) * pw;
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+    if (hi === lo) hi = lo + step;
+    var X = function (v) { return x0 + plotW * (v - lo) / (hi - lo); };
+    var eje = function (v) { return "$" + fmt1.format(v / 1000) + " mil"; };
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "group", "aria-label": o.aria || "" });
+    var yEje = top + rows.length * rowH + 14, cada = Math.ceil(64 / (plotW / ((hi - lo) / step)));
+    for (var v = lo, k = 0; v <= hi + 1e-9; v += step, k++) {
+      el("line", { x1: X(v), x2: X(v), y1: top - 4, y2: yEje - 10, "class": "gridline" }, svg);
+      if (k % cada === 0) txt(svg, X(v), yEje, eje(v), "", "middle");
+    }
+    if (o.ref != null) {
+      el("line", { x1: X(o.ref), x2: X(o.ref), y1: top - 10, y2: yEje - 10, "class": "ref" }, svg);
+      var ancla = X(o.ref) > W - 120 ? "end" : X(o.ref) < x0 + 120 ? "start" : "middle";
+      txt(svg, X(o.ref), 9, o.refTxt, "ref-txt", ancla);
+    }
+    var nMax = 0, nMin = rows.length - 1;
+    rows.forEach(function (r, i) {
+      var y = top + i * rowH, cy = arriba ? y + rowH - 9 : y + rowH / 2;
+      var g = el("g", { "class": "row" }, svg);
+      var elegida = !!o.elegido && o.key(r) === o.elegido;
+      if (o.elegido) g.classList.add(elegida ? "elegida" : "atenuada");
+      el("rect", { x: 0, y: y, width: W, height: rowH, rx: 4, "class": "hit" }, g);
+      el("line", { x1: x0, x2: x0 + plotW, y1: cy, y2: cy, "class": "fila-guia" }, g);
+      if (arriba) txt(g, 0, y + 8, o.label(r), "");
+      else txt(g, labelW, cy, o.label(r), "", "end");
+      var cx = X(o.value(r));
+      el("circle", { cx: cx, cy: cy, r: elegida ? 6.5 : 5, "class": "dot" }, g);
+      if (i === nMax || i === nMin || elegida) txt(g, cx + 10, cy, monto(o.value(r)), "val");
+      interactivo(g, o.tip(r, elegida), o.onPick ? function () { o.onPick(r, elegida); } : null, elegida);
     });
     document.getElementById(id).replaceChildren(svg);
   }
@@ -468,7 +603,7 @@
     var conSexo = g.mujeres == null ? 0 : g.mujeres + g.hombres;
     var tiles = [
       { hero: true, lab: "Registros", val: fmt.format(n),
-        nota: f.length && totalBase ? "de " + fmt.format(totalBase) + " en toda la base" : fmt.format(g.nss_unicos) + " NSS distintos" },
+        nota: f.length && totalBase ? "de " + fmt.format(totalBase) + " en toda la base" : "Corte: marzo de 2025" },
       { lab: "Pensión neta mensual (mediana)", val: monto(g.neto_mediana),
         nota: g.neto_mediana == null ? "Grupo de menos de " + minimo + " registros: no se muestran montos"
                                      : "La mitad cobra entre " + monto(g.neto_p25) + " y " + monto(g.neto_p75) },
@@ -523,6 +658,42 @@
       { t: "Pensión neta mediana", n: 1, f: function (d) { return monto(d.neto_mediana); } }
     ], deleg || []);
 
+    // Puntos: pensión neta mediana por delegación (mismos filtros que las barras; sin las que tienen menos de 10)
+    var conMed = deleg ? deleg.filter(function (d) { return d.neto_mediana != null; })
+                              .sort(function (a, b) { return b.neto_mediana - a.neto_mediana; }) : [];
+    var sinMed = deleg ? deleg.length - conMed.length : 0, refPais = res.neto_mediana_pais;
+    var hp = document.getElementById("hall-puntos"), np = document.getElementById("nota-puntos");
+    np.textContent = sinMed ? sinMed + (sinMed === 1 ? " delegación no aparece" : " delegaciones no aparecen") +
+      " por tener menos de " + minimo + " registros con estos filtros." : "";
+    if (!conMed.length) {
+      hp.textContent = "";
+    } else if (estado.d) {
+      var dm = conMed.filter(function (d) { return d.delegacion === estado.d; })[0];
+      hp.textContent = dm ? (nombres.d[estado.d] || estado.d) + ": " + monto(dm.neto_mediana) + " al mes, frente a " + monto(refPais) +
+        " del país con los demás filtros." : "La delegación elegida tiene menos de " + minimo + " registros con estos filtros.";
+    } else {
+      var alta = conMed[0], baja = conMed[conMed.length - 1];
+      hp.textContent = "La mediana va de " + monto(baja.neto_mediana) + " en " + baja.delegacion_corta + " a " + monto(alta.neto_mediana) +
+        " en " + alta.delegacion_corta + "; la del país es " + monto(refPais) + ".";
+    }
+    var pintaPuntos = !conMed.length ? function () {
+      aviso("ch-puntos", "Con estos filtros ninguna delegación tiene " + minimo + " registros o más: no se muestran montos.");
+    } : function () {
+      puntos("ch-puntos", conMed, {
+        label: function (d) { return d.delegacion_corta; }, value: function (d) { return Number(d.neto_mediana); },
+        key: function (d) { return d.delegacion; }, elegido: estado.d,
+        onPick: function (d, elegida) { cambiar("d", elegida ? "" : d.delegacion); },
+        ref: refPais == null ? null : Number(refPais), refTxt: "País: " + monto(refPais),
+        tip: function (d, elegida) { return [monto(d.neto_mediana) + " al mes (mediana)", d.delegacion_corta, regs(d.registros),
+          elegida ? "Clic para quitar el filtro" : "Clic para filtrar"]; },
+        aria: "Pensión neta mediana por delegación, de mayor a menor. Cada punto filtra el tablero." });
+    };
+    tabla("tb-puntos", [
+      { t: "Delegación", f: function (d) { return d.delegacion_corta; } },
+      { t: "Pensión neta mediana", n: 1, f: function (d) { return monto(d.neto_mediana); } },
+      { t: "Registros", n: 1, f: function (d) { return fmt.format(d.registros); } }
+    ], conMed);
+
     // Tipo de pensión: igual, muestra todos los tipos y resalta el elegido
     var tipo = res.por_tipo, totT = tipo ? tipo.reduce(function (a, d) { return a + d.registros; }, 0) : 0;
     var ht = document.getElementById("hall-tipo");
@@ -536,16 +707,7 @@
     } else ht.textContent = "Sin registros con estos filtros.";
     var pintaTipo = !tipo ? function () {
       aviso("ch-tipo", "Con estos filtros hay menos de " + minimo + " registros: no se muestra el desglose por tipo de pensión.");
-    } : function () {
-      barrasH("ch-tipo", tipo, {
-        label: function (d) { return d.tipo_corto; }, value: function (d) { return d.registros; },
-        key: function (d) { return d.tipo; }, elegido: estado.t,
-        onPick: function (d, elegida) { cambiar("t", elegida ? "" : d.tipo); },
-        tip: function (d, elegida) { return [fmt.format(d.registros) + " registros (" + fmt1.format(totT ? 100 * d.registros / totT : 0) + " %)",
-          d.tipo_corto, "Pensión neta mediana: " + (d.neto_mediana == null ? "s/d (menos de 10)" : monto(d.neto_mediana)),
-          elegida ? "Clic para quitar el filtro" : "Clic para filtrar"]; },
-        aria: "Registros por tipo de pensión. Cada barra filtra el tablero.", labelW: 200, rowH: 30 });
-    };
+    } : function () { donaTipo("ch-tipo", tipo, totT, colorTipo); };
     tabla("tb-tipo", [
       { t: "Tipo de pensión", f: function (d) { return d.tipo_corto; } },
       { t: "Registros", n: 1, f: function (d) { return fmt.format(d.registros); } },
@@ -599,7 +761,7 @@
       { t: "% de la hoja", n: 1, f: function (d) { return fmt1.format(d.pct_hoja); } }
     ], res.whatsapp);
 
-    ultimo = function () { pintaDeleg(); pintaTipo(); pintaNeto(); segmentadas("ch-wa", hojas); };
+    ultimo = function () { pintaDeleg(); pintaPuntos(); pintaTipo(); pintaNeto(); donasWA("ch-wa", hojas); };
     ultimo();
   }
 
@@ -622,7 +784,9 @@
         llenarSelect("f-deleg", completa.por_delegacion.slice()
           .sort(function (a, b) { return a.delegacion_corta.localeCompare(b.delegacion_corta, "es"); })
           .map(function (d) { nombres.d[d.delegacion] = d.delegacion_corta; return { v: d.delegacion, t: d.delegacion_corta }; }));
-        llenarSelect("f-tipo", completa.por_tipo.map(function (d) { nombres.t[d.tipo] = d.tipo_corto; return { v: d.tipo, t: d.tipo_corto }; }));
+        llenarSelect("f-tipo", completa.por_tipo.map(function (d, i) {
+          nombres.t[d.tipo] = d.tipo_corto; colorTipo[d.tipo] = "var(--c" + Math.min(i + 1, 5) + ")";
+          return { v: d.tipo, t: d.tipo_corto }; }));
         totalBase = completa.general.registros;
       }
       pintarControles();

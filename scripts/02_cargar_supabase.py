@@ -194,6 +194,10 @@ def main():
     mujeres_cdmx = base.sql("select count(*) as n from public.pensionados where ent_pen_des = 'DELEGACION EN LA ZONA ORIENTE DEL D.F.' and sexo = 'MUJER'")[0][0]
     filtro = json.loads(base.sql("select public.tablero(p_delegacion => 'DELEGACION EN LA ZONA ORIENTE DEL D.F.', p_sexo => 'MUJER')::text as t")[0][0])
     check("tablero(CDMX oriente, mujeres): registros", int(mujeres_cdmx), filtro["general"]["registros"])
+    med_m = base.sql("select percentile_cont(0.5) within group (order by neto_pagar)::numeric(12,2)::text as m "
+                     "from public.pensionados where sexo = 'MUJER'")[0][0]
+    check("tablero(CDMX oriente, mujeres): mediana del país (mujeres, sin filtro de delegación)",
+          Decimal(med_m), Decimal(str(filtro["neto_mediana_pais"])))
 
     # --- Candado (1): permisos dentro de la base ---
     for tabla in PRIVADAS:
