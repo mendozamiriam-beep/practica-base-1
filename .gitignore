@@ -1,0 +1,12 @@
+# Datos personales: NUNCA van al repositorio
+datos/
+*.xlsx
+*.xls
+*.csv
+# Contraseñas y llaves
+.env
+.env.*
+!.env.ejemplo
+# Archivos de Vercel locales
+.vercel/
+__pycache__/

@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Práctica base 1 · Pensionados y WhatsApp</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9;
+    --surface: #ffffff;
+    --ink: #191919;
+    --ink-2: #666666;
+    --title: #2c3e50;
+    --hallazgo: #6b7778;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --ring: rgba(11,11,11,0.10);
+    --s1: #2c7fb8;   /* azul TESEO: serie única y «Con WhatsApp» */
+    --s2: #f47230;   /* naranja: «Sin WhatsApp» */
+    --s1-hover: #4a95cc;
+    --s2-hover: #f68b55;
+    --accent: #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --title: #e6edf3; --hallazgo: #a7b0b8; --grid: #303030; --axis: #474747;
+      --ring: rgba(255,255,255,0.10);
+      --s1: #4a9fdc; --s2: #e76624; --s1-hover: #6cb3e6; --s2-hover: #ee8550;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font-family: Arial, system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.45; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 48px; }
+  header .marca { font-size: 13px; letter-spacing: .04em; color: var(--ink-2); }
+  header .marca b { color: var(--s1); }
+  header .filete { height: 3px; width: 64px; background: var(--accent); margin: 10px 0 14px; border-radius: 2px; }
+  h1 { color: var(--title); font-size: 28px; margin: 0 0 6px; }
+  .sub { color: var(--hallazgo); font-size: 15px; margin: 0 0 22px; max-width: 760px; }
+  .estado { font-size: 13px; color: var(--ink-2); margin-bottom: 18px; }
+  .estado.error { color: var(--accent); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 14px 16px; }
+  .tile .lab { font-size: 13px; color: var(--ink-2); }
+  .tile .val { font-size: 28px; font-weight: 600; margin-top: 2px; }
+  .tile.hero .val { font-size: 48px; line-height: 1.05; }
+  .tile .nota { font-size: 12px; color: var(--ink-2); margin-top: 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+  section.card { background: var(--surface); border: 1px solid var(--ring); border-radius: 10px; padding: 18px 18px 12px; margin-bottom: 18px; }
+  section.card h2 { color: var(--title); font-size: 18px; margin: 0 0 4px; }
+  section.card .hall { color: var(--hallazgo); font-size: 14px; margin: 0 0 12px; }
+  .chart { position: relative; width: 100%; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .chart text.val { fill: var(--ink); }
+  .chart text.in-light { fill: #ffffff; font-weight: 600; }
+  .chart .gridline { stroke: var(--grid); stroke-width: 1; }
+  .chart .baseline { stroke: var(--axis); stroke-width: 1; }
+  .chart .bar { fill: var(--s1); }
+  .chart .hit { fill: transparent; cursor: default; outline: none; }
+  .chart g.row:hover .bar, .chart g.row:focus-within .bar { fill: var(--s1-hover); }
+  .chart .seg1 { fill: var(--s1); } .chart .seg2 { fill: var(--s2); }
+  .chart g.row:hover .seg1, .chart g.row:focus-within .seg1 { fill: var(--s1-hover); }
+  .chart g.row:hover .seg2, .chart g.row:focus-within .seg2 { fill: var(--s2-hover); }
+  .legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); margin: 0 0 8px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--k); }
+  .fuente { font-size: 12px; color: var(--ink-2); margin-top: 8px; }
+  details { margin-top: 6px; font-size: 13px; }
+  details summary { cursor: pointer; color: var(--ink-2); }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--grid); }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  #tip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface); color: var(--ink);
+         border: 1px solid var(--ring); border-radius: 8px; padding: 8px 10px; font-size: 13px;
+         box-shadow: 0 4px 14px rgba(0,0,0,.12); display: none; max-width: 280px; }
+  #tip .tv { font-weight: 700; font-size: 15px; }
+  #tip .tl { color: var(--ink-2); }
+  footer { font-size: 12px; color: var(--ink-2); margin-top: 26px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="marca"><b>TESEO DATA</b> Lab · Práctica base 1</div>
+    <div class="filete"></div>
+    <h1>Pensionados de la base nacional y verificación de WhatsApp</h1>
+    <p class="sub" id="sub">Cifras resumidas leídas en vivo desde Supabase. La página no muestra ni descarga datos personales: solo totales por grupo.</p>
+  </header>
+  <div class="estado" id="estado">Cargando datos desde Supabase…</div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <section class="card">
+    <h2>Registros por delegación de pensión</h2>
+    <p class="hall" id="hall-deleg"></p>
+    <div class="chart" id="ch-deleg"></div>
+    <details><summary>Ver tabla</summary><div id="tb-deleg"></div></details>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Registros por tipo de pensión</h2>
+      <p class="hall" id="hall-tipo"></p>
+      <div class="chart" id="ch-tipo"></div>
+      <details><summary>Ver tabla</summary><div id="tb-tipo"></div></details>
+    </section>
+    <section class="card">
+      <h2>Pensión neta mensual por rango (pesos)</h2>
+      <p class="hall" id="hall-neto"></p>
+      <div class="chart" id="ch-neto"></div>
+      <details><summary>Ver tabla</summary><div id="tb-neto"></div></details>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Teléfonos verificados en WhatsApp, por hoja del Excel</h2>
+    <p class="hall" id="hall-wa"></p>
+    <div class="legend"><span style="--k: var(--s1)">Con WhatsApp</span><span style="--k: var(--s2)">Sin WhatsApp</span></div>
+    <div class="chart" id="ch-wa"></div>
+    <details><summary>Ver tabla</summary><div id="tb-wa"></div></details>
+  </section>
+
+  <footer>
+    Fuente: base nacional whatsapp.xlsx (hoja «pensionadosdirectos», corte marzo de 2025; hojas «1» y «2» de verificación de WhatsApp), cargada en Supabase.
+    Análisis TESEO Data Lab. «Registros» cuenta filas de la base: hay NSS y teléfonos repetidos, así que no equivale a personas únicas.
+  </footer>
+</div>
+<div id="tip" role="status" aria-live="polite"></div>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  "use strict";
+  var cfg = window.SUPABASE_CONFIG || {};
+  var fmt = new Intl.NumberFormat("es-MX");
+  var fmt1 = new Intl.NumberFormat("es-MX", { maximumFractionDigits: 1 });
+  var pesos = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
+  function monto(v) { return v == null ? "s/d (grupo de menos de 10)" : pesos.format(v); }
+  var MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var tip = document.getElementById("tip");
+
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function txt(parent, x, y, s, cls, anchor) {
+    var t = el("text", { x: x, y: y, "text-anchor": anchor || "start", "dominant-baseline": "middle" }, parent);
+    if (cls) t.setAttribute("class", cls);
+    t.textContent = s;
+    return t;
+  }
+  // Barra con extremo redondeado (4px) y base recta.
+  function barH(parent, x, y, w, h, cls) {
+    var r = Math.min(4, w / 2, h / 2);
+    if (w <= 0) return null;
+    var d = "M" + x + "," + y + "h" + (w - r) + "a" + r + "," + r + " 0 0 1 " + r + "," + r +
+            "v" + (h - 2 * r) + "a" + r + "," + r + " 0 0 1 " + (-r) + "," + r + "h" + (-(w - r)) + "z";
+    return el("path", { d: d, "class": cls }, parent);
+  }
+  function barV(parent, x, yBase, w, h, cls) {
+    var r = Math.min(4, w / 2, h / 2);
+    if (h <= 0) return null;
+    var y = yBase - h;
+    var d = "M" + x + "," + yBase + "v" + (-(h - r)) + "a" + r + "," + r + " 0 0 1 " + r + "," + (-r) +
+            "h" + (w - 2 * r) + "a" + r + "," + r + " 0 0 1 " + r + "," + r + "v" + (h - r) + "z";
+    return el("path", { d: d, "class": cls }, parent);
+  }
+  function rectR(parent, x, y, w, h, cls) {
+    if (w <= 0) return null;
+    return el("rect", { x: x, y: y, width: w, height: h, rx: Math.min(4, w / 2), "class": cls }, parent);
+  }
+  function niceMax(v) {
+    var p = Math.pow(10, Math.floor(Math.log10(v)));
+    var n = v / p;
+    var s = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
+    return s * p;
+  }
+  function showTip(evt, lines) {
+    tip.replaceChildren();
+    lines.forEach(function (l, i) {
+      var d = document.createElement("div");
+      d.className = i === 0 ? "tv" : "tl";
+      d.textContent = l;
+      tip.appendChild(d);
+    });
+    tip.style.display = "block";
+    var r = evt.target.getBoundingClientRect ? evt.target.getBoundingClientRect() : null;
+    var x = evt.clientX != null && evt.clientX !== 0 ? evt.clientX : (r ? r.left + r.width / 2 : 0);
+    var y = evt.clientY != null && evt.clientY !== 0 ? evt.clientY : (r ? r.top : 0);
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, x + 14)) + "px";
+    tip.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, y + 14)) + "px";
+  }
+  function hideTip() { tip.style.display = "none"; }
+  function hover(g, lines) {
+    g.setAttribute("tabindex", "0");
+    g.setAttribute("aria-label", lines.join(". "));
+    g.addEventListener("pointermove", function (e) { showTip(e, lines); });
+    g.addEventListener("pointerleave", hideTip);
+    g.addEventListener("focus", function (e) { showTip(e, lines); });
+    g.addEventListener("blur", hideTip);
+  }
+  function tabla(id, cols, rows) {
+    var t = document.createElement("table");
+    var tr = document.createElement("tr");
+    cols.forEach(function (c) { var th = document.createElement("th"); th.textContent = c.t; if (c.n) th.className = "n"; tr.appendChild(th); });
+    t.appendChild(tr);
+    rows.forEach(function (r) {
+      var tr2 = document.createElement("tr");
+      cols.forEach(function (c) { var td = document.createElement("td"); td.textContent = c.f(r); if (c.n) td.className = "n"; tr2.appendChild(td); });
+      t.appendChild(tr2);
+    });
+    document.getElementById(id).replaceChildren(t);
+  }
+
+  // Barras horizontales, una sola serie, ordenadas de mayor a menor.
+  function barrasH(id, rows, label, value, tipLines, opts) {
+    opts = opts || {};
+    var W = 1000, labelW = opts.labelW || 190, valW = 64, rowH = opts.rowH || 26, barT = Math.min(18, rowH - 8);
+    var top = 22, H = top + rows.length * rowH + 4;
+    var plotW = W - labelW - valW;
+    var max = niceMax(Math.max.apply(null, rows.map(value)));
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": opts.aria || "" });
+    for (var i = 0; i <= 4; i++) {
+      var gx = labelW + plotW * i / 4;
+      el("line", { x1: gx, x2: gx, y1: top - 6, y2: H, "class": "gridline" }, svg);
+      txt(svg, gx, 8, fmt.format(max * i / 4), "", i === 0 ? "start" : "middle");
+    }
+    el("line", { x1: labelW, x2: labelW, y1: top - 6, y2: H, "class": "baseline" }, svg);
+    rows.forEach(function (r, i) {
+      var y = top + i * rowH;
+      var g = el("g", { "class": "row" }, svg);
+      el("rect", { x: 0, y: y, width: W, height: rowH, "class": "hit" }, g);
+      txt(g, labelW - 8, y + rowH / 2, label(r), "", "end");
+      var w = plotW * value(r) / max;
+      barH(g, labelW, y + (rowH - barT) / 2, w, barT, "bar");
+      txt(g, labelW + w + 6, y + rowH / 2, fmt.format(value(r)), "val");
+      hover(g, tipLines(r));
+    });
+    document.getElementById(id).replaceChildren(svg);
+  }
+
+  function columnas(id, rows, label, value, tipLines, aria) {
+    var W = 520, H = 300, left = 48, right = 8, top = 22, bottom = 52;
+    var plotW = W - left - right, plotH = H - top - bottom;
+    var max = niceMax(Math.max.apply(null, rows.map(value)));
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": aria });
+    for (var i = 0; i <= 4; i++) {
+      var gy = top + plotH - plotH * i / 4;
+      if (i > 0) el("line", { x1: left, x2: W - right, y1: gy, y2: gy, "class": "gridline" }, svg);
+      txt(svg, left - 6, gy, fmt.format(max * i / 4), "", "end");
+    }
+    var band = plotW / rows.length, colW = Math.min(24, band - 8);
+    rows.forEach(function (r, i) {
+      var x = left + i * band;
+      var g = el("g", { "class": "row" }, svg);
+      el("rect", { x: x, y: top, width: band, height: plotH + bottom, "class": "hit" }, g);
+      var h = plotH * value(r) / max;
+      barV(g, x + (band - colW) / 2, top + plotH, colW, h, "bar");
+      txt(g, x + band / 2, top + plotH - h - 9, fmt.format(value(r)), "val", "middle");
+      var lab = label(r).split(" ");
+      txt(g, x + band / 2, top + plotH + 14, lab[0], "", "middle");
+      if (lab.length > 1) txt(g, x + band / 2, top + plotH + 29, lab.slice(1).join(" "), "", "middle");
+      hover(g, tipLines(r));
+    });
+    el("line", { x1: left, x2: W - right, y1: top + plotH, y2: top + plotH, "class": "baseline" }, svg);
+    document.getElementById(id).replaceChildren(svg);
+  }
+
+  // Barra segmentada alta (28px): una por hoja, partes Con / Sin WhatsApp.
+  function segmentadas(id, hojas) {
+    var W = 1000, labelW = 120, rowH = 46, barT = 28, top = 6, gap = 2;
+    var H = top + hojas.length * rowH;
+    var plotW = W - labelW;
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Porcentaje de teléfonos con y sin WhatsApp por hoja" });
+    hojas.forEach(function (h, i) {
+      var y = top + i * rowH;
+      txt(svg, 0, y + barT / 2, "Hoja " + h.hoja + " (" + fmt.format(h.total) + ")", "");
+      var x = labelW;
+      [["con", "seg1"], ["sin", "seg2"]].forEach(function (p, j) {
+        var d = h[p[0]];
+        if (!d || d.registros === 0) return;
+        var w = plotW * d.registros / h.total - (j === 0 ? gap : 0);
+        var g = el("g", { "class": "row" }, svg);
+        rectR(g, x, y, w, barT, p[1]);
+        var etiqueta = fmt1.format(d.pct) + " %";
+        if (w > 70) txt(g, x + 10, y + barT / 2, etiqueta, "in-light");
+        hover(g, [etiqueta + " · " + fmt.format(d.registros) + " teléfonos", d.estatus + " · hoja " + h.hoja]);
+        x += w + gap;
+      });
+    });
+    document.getElementById(id).replaceChildren(svg);
+  }
+
+  function getTabla(nombre, query) {
+    var url = cfg.url.replace(/\/$/, "") + "/rest/v1/" + nombre + "?" + (query || "select=*");
+    var headers = { apikey: cfg.key, Accept: "application/json" };
+    if (/^eyJ/.test(cfg.key)) headers.Authorization = "Bearer " + cfg.key; // llave «anon» antigua (JWT)
+    return fetch(url, { headers: headers }).then(function (r) {
+      if (!r.ok) throw new Error(nombre + ": HTTP " + r.status);
+      return r.json();
+    });
+  }
+
+  if (!cfg.url || !cfg.key) {
+    var e0 = document.getElementById("estado");
+    e0.textContent = "Falta la configuración de Supabase (config.js).";
+    e0.className = "estado error";
+    return;
+  }
+
+  Promise.all([
+    getTabla("resumen_general"),
+    getTabla("resumen_delegacion", "select=*&order=registros.desc"),
+    getTabla("resumen_tipo_pension", "select=*&order=registros.desc"),
+    getTabla("resumen_neto_rangos", "select=*&order=orden.asc"),
+    getTabla("resumen_whatsapp", "select=*&order=hoja.asc,status.asc")
+  ]).then(function (res) {
+    var g = res[0][0], deleg = res[1], tipo = res[2], neto = res[3], wa = res[4];
+    var corte = MESES[g.mes - 1] + " de " + g.anio;
+    var est = document.getElementById("estado");
+    est.textContent = "Datos en vivo desde Supabase · corte de la base: " + corte + ".";
+
+    // --- Indicadores ---
+    var conSexo = g.mujeres + g.hombres;
+    var tiles = [
+      { hero: true, lab: "Registros de pensionados", val: fmt.format(g.registros), nota: fmt.format(g.nss_unicos) + " NSS distintos" },
+      { lab: "Pensión neta mensual (mediana)", val: pesos.format(g.neto_mediana), nota: "La mitad cobra entre " + pesos.format(g.neto_p25) + " y " + pesos.format(g.neto_p75) },
+      { lab: "Mujeres", val: fmt1.format(100 * g.mujeres / conSexo) + " %", nota: fmt.format(g.mujeres) + " de " + fmt.format(conSexo) + " con sexo registrado" },
+      { lab: "Años de servicio (mediana)", val: fmt.format(g.anios_serv_mediana), nota: "Al momento de pensionarse" }
+    ];
+    var tc = document.getElementById("tiles");
+    tc.replaceChildren();
+    tiles.forEach(function (t) {
+      var d = document.createElement("div"); d.className = "tile" + (t.hero ? " hero" : "");
+      [["lab", t.lab], ["val", t.val], ["nota", t.nota]].forEach(function (p) {
+        var s = document.createElement("div"); s.className = p[0]; s.textContent = p[1]; d.appendChild(s);
+      });
+      tc.appendChild(d);
+    });
+
+    // --- Delegación ---
+    var cdmx = deleg.filter(function (d) { return /^CDMX/.test(d.delegacion_corta); })
+                    .reduce(function (a, d) { return a + d.registros; }, 0);
+    document.getElementById("hall-deleg").textContent =
+      "Las cuatro delegaciones de la Ciudad de México suman " + fmt.format(cdmx) + " registros (" +
+      fmt1.format(100 * cdmx / g.registros) + " % de la base); le siguen Estado de México y Veracruz.";
+    barrasH("ch-deleg", deleg, function (d) { return d.delegacion_corta; }, function (d) { return d.registros; },
+      function (d) { return [fmt.format(d.registros) + " registros (" + fmt1.format(d.pct_registros) + " %)", d.delegacion_corta,
+        "Mujeres: " + (d.pct_mujeres == null ? "s/d" : fmt1.format(d.pct_mujeres) + " %"),
+        "Pensión neta mediana: " + monto(d.neto_mediana)]; },
+      { aria: "Registros por delegación, de mayor a menor", rowH: 22 });
+    tabla("tb-deleg", [
+      { t: "Delegación", f: function (d) { return d.delegacion_corta; } },
+      { t: "Registros", n: 1, f: function (d) { return fmt.format(d.registros); } },
+      { t: "% del total", n: 1, f: function (d) { return fmt1.format(d.pct_registros); } },
+      { t: "% mujeres", n: 1, f: function (d) { return d.pct_mujeres == null ? "s/d" : fmt1.format(d.pct_mujeres); } },
+      { t: "Pensión neta mediana", n: 1, f: function (d) { return monto(d.neto_mediana); } }
+    ], deleg);
+
+    // --- Tipo de pensión ---
+    var top1 = tipo[0];
+    document.getElementById("hall-tipo").textContent =
+      fmt1.format(top1.pct_registros) + " % de los registros son por " + top1.tipo_corto.toLowerCase() + ".";
+    barrasH("ch-tipo", tipo, function (d) { return d.tipo_corto; }, function (d) { return d.registros; },
+      function (d) { return [fmt.format(d.registros) + " registros (" + fmt1.format(d.pct_registros) + " %)", d.tipo_corto,
+        "Pensión neta mediana: " + monto(d.neto_mediana)]; },
+      { aria: "Registros por tipo de pensión", labelW: 270, rowH: 30 });
+    tabla("tb-tipo", [
+      { t: "Tipo de pensión", f: function (d) { return d.tipo_corto; } },
+      { t: "Registros", n: 1, f: function (d) { return fmt.format(d.registros); } },
+      { t: "%", n: 1, f: function (d) { return fmt1.format(d.pct_registros); } },
+      { t: "Pensión neta mediana", n: 1, f: function (d) { return monto(d.neto_mediana); } }
+    ], tipo);
+
+    // --- Rangos de pensión neta ---
+    var mayor = neto.slice().sort(function (a, b) { return b.registros - a.registros; })[0];
+    document.getElementById("hall-neto").textContent =
+      "El rango más común es de " + mayor.rango + " pesos al mes (" + fmt1.format(mayor.pct_registros) + " % de los registros).";
+    columnas("ch-neto", neto, function (d) { return d.rango; }, function (d) { return d.registros; },
+      function (d) { return [fmt.format(d.registros) + " registros (" + fmt1.format(d.pct_registros) + " %)", "Pensión neta de " + d.rango]; },
+      "Registros por rango de pensión neta mensual");
+    tabla("tb-neto", [
+      { t: "Rango (pesos al mes)", f: function (d) { return d.rango; } },
+      { t: "Registros", n: 1, f: function (d) { return fmt.format(d.registros); } },
+      { t: "%", n: 1, f: function (d) { return fmt1.format(d.pct_registros); } }
+    ], neto);
+
+    // --- WhatsApp ---
+    var porHoja = {};
+    wa.forEach(function (r) {
+      var h = porHoja[r.hoja] = porHoja[r.hoja] || { hoja: r.hoja, total: 0 };
+      h.total += r.registros;
+      if (r.status === "Available") h.con = r; else if (r.status === "NotAvailable") h.sin = r;
+    });
+    var hojas = Object.keys(porHoja).sort().map(function (k) { return porHoja[k]; });
+    var totCon = hojas.reduce(function (a, h) { return a + (h.con ? h.con.registros : 0); }, 0);
+    var tot = hojas.reduce(function (a, h) { return a + h.total; }, 0);
+    document.getElementById("hall-wa").textContent =
+      "De " + fmt.format(tot) + " teléfonos revisados, " + fmt.format(totCon) + " tienen WhatsApp (" +
+      fmt1.format(100 * totCon / tot) + " %).";
+    segmentadas("ch-wa", hojas);
+    tabla("tb-wa", [
+      { t: "Hoja", f: function (d) { return d.hoja; } },
+      { t: "Estatus", f: function (d) { return d.estatus; } },
+      { t: "Teléfonos", n: 1, f: function (d) { return fmt.format(d.registros); } },
+      { t: "% de la hoja", n: 1, f: function (d) { return fmt1.format(d.pct_hoja); } }
+    ], wa);
+  }).catch(function (err) {
+    var e = document.getElementById("estado");
+    e.textContent = "No se pudieron leer los datos de Supabase (" + err.message + ").";
+    e.className = "estado error";
+  });
+})();
+</script>
+</body>
+</html>
