@@ -1,12 +1,20 @@
-"""Paso 2. Sube los CSV de datos/ a Supabase y crea las tablas de cifras resumidas.
-Lee la conexión del archivo .env (SUPABASE_DB_URL). Nunca imprime la contraseña.
-Uso: python scripts/02_cargar_supabase.py
+"""Paso 2. Sube los CSV de datos/ a Supabase, crea las tablas de cifras resumidas y lo verifica todo.
+Dos formas de conectarse (se elige sola según el .env):
+  - SUPABASE_DB_URL                              → conexión directa a la base (rápida; todo en una sola transacción).
+  - SUPABASE_ACCESS_TOKEN + SUPABASE_PROJECT_REF → API de Supabase (no necesita la contraseña de la base).
+Nunca imprime contraseñas ni llaves.
+Uso: python scripts/02_cargar_supabase.py                    (carga y verifica)
+     python scripts/02_cargar_supabase.py --solo-verificar   (solo verifica lo que ya está en Supabase)
 """
 import os, sys, csv, re, time
 from decimal import Decimal
-import psycopg2
+import requests
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TABLAS = [("pensionados", "pensionados.csv"), ("pensionados_sheet2", "pensionados_sheet2.csv"),
+          ("whatsapp_verificacion", "whatsapp_verificacion.csv")]
+PRIVADAS = [t for t, _ in TABLAS]
+
 
 def leer_env():
     env = {}
@@ -18,54 +26,121 @@ def leer_env():
                 env[k.strip()] = v.strip().strip('"').strip("'")
     return env
 
-def conectar(url):
-    # Separa la cadena a mano para aceptar contraseñas con símbolos.
-    m = re.match(r"^postgres(?:ql)?://([^:]+):(.*)@([^@/:]+):(\d+)/([^?]+)", url)
-    if not m:
-        sys.exit("La cadena SUPABASE_DB_URL del archivo .env no tiene el formato esperado (postgresql://usuario:contraseña@host:puerto/postgres).")
-    user, pwd, host, port, db = m.groups()
-    if "[YOUR-PASSWORD]" in pwd or not pwd:
-        sys.exit("Falta poner tu contraseña en lugar de [YOUR-PASSWORD] en el archivo .env.")
-    ref = user.split(".", 1)[1] if "." in user else (host.split(".")[1] if host.startswith("db.") else "?")
-    print(f"Conectando a Supabase (proyecto {ref}, servidor {host})…")
-    # Un proyecto recién creado puede tardar unos minutos en aceptar conexiones: se reintenta.
-    for intento in range(1, 13):
-        try:
-            return psycopg2.connect(host=host, port=int(port), dbname=db, user=user, password=pwd,
-                                    sslmode="require", connect_timeout=20), ref
-        except psycopg2.OperationalError as e:
-            if intento == 12:
-                raise
-            print(f"  intento {intento}: aún no conecta ({str(e).strip().splitlines()[0][:120]}); reintento en 20 s")
-            time.sleep(20)
 
-def correr_sql(cur, archivo):
+def leer_sql(archivo):
     with open(os.path.join(RAIZ, "sql", archivo), encoding="utf-8") as f:
-        cur.execute(f.read())
-    print("  SQL aplicado:", archivo)
+        return f.read()
 
-def copiar(cur, tabla, archivo):
-    ruta = os.path.join(RAIZ, "datos", archivo)
-    with open(ruta, encoding="utf-8", newline="") as f:
-        cols = next(csv.reader(f))
-        f.seek(0)
-        cur.copy_expert(f'copy public.{tabla} ({", ".join(cols)}) from stdin with (format csv, header true)', f)
-    with open(ruta, encoding="utf-8", newline="") as f:
-        filas = list(csv.DictReader(f))
-    return filas
+
+class BaseDirecta:
+    """Conexión directa con contraseña (psycopg2). Todo queda en una transacción: si algo falla, no se guarda nada."""
+
+    def __init__(self, url):
+        import psycopg2
+        self.pg = psycopg2
+        m = re.match(r"^postgres(?:ql)?://([^:]+):(.*)@([^@/:]+):(\d+)/([^?]+)", url)
+        if not m:
+            sys.exit("SUPABASE_DB_URL no tiene el formato postgresql://usuario:contraseña@host:puerto/postgres.")
+        user, pwd, host, port, db = m.groups()
+        if "[YOUR-PASSWORD]" in pwd or not pwd:
+            sys.exit("Falta poner tu contraseña en lugar de [YOUR-PASSWORD] en el archivo .env.")
+        self.ref = user.split(".", 1)[1] if "." in user else (host.split(".")[1] if host.startswith("db.") else "?")
+        print(f"Modo: conexión directa (proyecto {self.ref}, servidor {host})")
+        for intento in range(1, 13):  # un proyecto recién creado tarda unos minutos en aceptar conexiones
+            try:
+                self.con = psycopg2.connect(host=host, port=int(port), dbname=db, user=user, password=pwd,
+                                            sslmode="require", connect_timeout=20)
+                break
+            except psycopg2.OperationalError as e:
+                if intento == 12:
+                    raise
+                print(f"  intento {intento}: aún no conecta ({str(e).strip().splitlines()[0][:120]}); reintento en 20 s")
+                time.sleep(20)
+        self.cur = self.con.cursor()
+
+    def sql(self, q):
+        self.cur.execute(q)
+        return self.cur.fetchall() if self.cur.description else []
+
+    def cargar(self, tabla, ruta):
+        with open(ruta, encoding="utf-8", newline="") as f:
+            cols = next(csv.reader(f))
+            f.seek(0)
+            self.cur.copy_expert(f'copy public.{tabla} ({", ".join(cols)}) from stdin with (format csv, header true)', f)
+
+    def terminar(self, ok):
+        (self.con.commit if ok else self.con.rollback)()
+        self.con.close()
+        return "guardado" if ok else "NO se guardó nada (se deshizo la carga)"
+
+
+class BaseAPI:
+    """API de administración de Supabase (POST /v1/projects/{ref}/database/query). No usa la contraseña de la base."""
+
+    LOTE_BYTES = 400_000
+
+    def __init__(self, ref, token):
+        self.ref, self.url = ref, f"https://api.supabase.com/v1/projects/{ref}/database/query"
+        self.h = {"Authorization": f"Bearer {token}", "User-Agent": "practica-base-1-script", "Accept": "application/json"}
+        print(f"Modo: API de Supabase (proyecto {ref})")
+
+    def sql(self, q):
+        for intento in range(1, 6):
+            r = requests.post(self.url, headers=self.h, json={"query": q}, timeout=180)
+            if r.status_code == 429 or r.status_code >= 500:
+                time.sleep(5 * intento)
+                continue
+            if r.status_code >= 300:
+                raise RuntimeError(f"Supabase respondió HTTP {r.status_code}: {r.text[:300]}")
+            return [tuple(d.values()) for d in (r.json() or [])]
+        raise RuntimeError(f"Supabase no respondió bien tras 5 intentos (HTTP {r.status_code}).")
+
+    @staticmethod
+    def literal(v):
+        return "null" if v == "" else "'" + v.replace("'", "''") + "'"
+
+    def cargar(self, tabla, ruta):
+        with open(ruta, encoding="utf-8", newline="") as f:
+            lector = csv.reader(f)
+            cols = next(lector)
+            cabeza = f'insert into public.{tabla} ({", ".join(cols)}) values\n'
+            lote, tam, enviados = [], 0, 0
+            for fila in lector:
+                v = "(" + ",".join(self.literal(x) for x in fila) + ")"
+                lote.append(v); tam += len(v)
+                if tam >= self.LOTE_BYTES:
+                    self.sql(cabeza + ",\n".join(lote)); enviados += len(lote)
+                    print(f"    {tabla}: {enviados:,} filas…", end="\r")
+                    lote, tam = [], 0
+            if lote:
+                self.sql(cabeza + ",\n".join(lote)); enviados += len(lote)
+            print(f"    {tabla}: {enviados:,} filas enviadas")
+
+    def terminar(self, ok):
+        return "guardado" if ok else "las tablas quedaron cargadas pero NO pasaron la verificación: revisar antes de usarlas"
+
 
 def main():
     env = leer_env()
-    url = env.get("SUPABASE_DB_URL", "")
-    if not url:
-        sys.exit("Falta SUPABASE_DB_URL en el archivo .env.")
-    con, ref = conectar(url)
-    cur = con.cursor()
-    correr_sql(cur, "01_tablas.sql")
-    pen = copiar(cur, "pensionados", "pensionados.csv")
-    s2 = copiar(cur, "pensionados_sheet2", "pensionados_sheet2.csv")
-    wa = copiar(cur, "whatsapp_verificacion", "whatsapp_verificacion.csv")
-    correr_sql(cur, "02_resumenes.sql")
+    if env.get("SUPABASE_DB_URL"):
+        base = BaseDirecta(env["SUPABASE_DB_URL"])
+    elif env.get("SUPABASE_ACCESS_TOKEN") and env.get("SUPABASE_PROJECT_REF"):
+        base = BaseAPI(env["SUPABASE_PROJECT_REF"], env["SUPABASE_ACCESS_TOKEN"])
+    else:
+        sys.exit("Falta SUPABASE_DB_URL, o SUPABASE_ACCESS_TOKEN + SUPABASE_PROJECT_REF, en el .env (corre antes el paso 0).")
+
+    solo_verificar = "--solo-verificar" in sys.argv
+    if not solo_verificar:
+        base.sql(leer_sql("01_tablas.sql")); print("  SQL aplicado: 01_tablas.sql")
+    filas = {}
+    for tabla, archivo in TABLAS:
+        ruta = os.path.join(RAIZ, "datos", archivo)
+        if not solo_verificar:
+            base.cargar(tabla, ruta)
+        with open(ruta, encoding="utf-8", newline="") as f:
+            filas[tabla] = list(csv.DictReader(f))
+    if not solo_verificar:
+        base.sql(leer_sql("02_resumenes.sql")); print("  SQL aplicado: 02_resumenes.sql")
 
     # --- Verificación: lo que quedó en Supabase debe ser idéntico a los CSV ---
     errores = []
@@ -73,48 +148,61 @@ def main():
         ok = esperado == obtenido
         print(f"  {'OK ' if ok else 'ERROR'} {nombre}: esperado {esperado} | en Supabase {obtenido}")
         if not ok: errores.append(nombre)
-    for tabla, filas in [("pensionados", pen), ("pensionados_sheet2", s2), ("whatsapp_verificacion", wa)]:
-        cur.execute(f"select count(*) from public.{tabla}")
-        check(f"filas {tabla}", len(filas), cur.fetchone()[0])
-    cur.execute("select sum(neto_pagar), sum(importe_pen), count(distinct nss), count(curp) from public.pensionados")
-    s_neto, s_imp, nss_u, curps = cur.fetchone()
-    check("suma neto_pagar", sum(Decimal(r["neto_pagar"]) for r in pen if r["neto_pagar"]).quantize(Decimal("0.01")), s_neto)
-    check("suma importe_pen", sum(Decimal(r["importe_pen"]) for r in pen if r["importe_pen"]).quantize(Decimal("0.01")), s_imp)
-    check("NSS distintos", len({r["nss"] for r in pen}), nss_u)
-    check("CURP no vacías", sum(1 for r in pen if r["curp"]), curps)
-    cur.execute("select hoja, status, count(*) from public.whatsapp_verificacion group by 1,2 order by 1,2")
-    esperado = {}
-    for r in wa: esperado[(int(r["hoja"]), r["status"])] = esperado.get((int(r["hoja"]), r["status"]), 0) + 1
-    check("WhatsApp por hoja y estatus", dict(sorted(esperado.items())), {(h, s): n for h, s, n in cur.fetchall()})
-    cur.execute("select registros from public.resumen_general")
-    check("resumen_general.registros", len(pen), cur.fetchone()[0])
-    cur.execute("select sum(registros) from public.resumen_delegacion")
-    check("suma resumen_delegacion", len(pen), int(cur.fetchone()[0]))
 
-    # --- Verificación del candado: el público NO puede leer las tablas con datos personales ---
-    for tabla in ["pensionados", "pensionados_sheet2", "whatsapp_verificacion"]:
-        cur.execute("savepoint candado")
-        try:
-            cur.execute("set local role anon")
-            cur.execute(f"select count(*) from public.{tabla}")
-            n = cur.fetchone()[0]
-            print(f"  ERROR candado {tabla}: el público pudo leer {n} filas"); errores.append("candado " + tabla)
-        except psycopg2.Error:
-            print(f"  OK  candado {tabla}: el público no tiene acceso")
-        cur.execute("rollback to savepoint candado")
-    cur.execute("savepoint pub")
-    cur.execute("set local role anon")
-    cur.execute("select count(*) from public.resumen_delegacion")
-    n = cur.fetchone()[0]
-    cur.execute("rollback to savepoint pub")
-    check("el público sí lee resumen_delegacion (filas)", True, n > 0)
+    pen, wa = filas["pensionados"], filas["whatsapp_verificacion"]
+    for tabla in PRIVADAS:
+        check(f"filas {tabla}", len(filas[tabla]), int(base.sql(f"select count(*) from public.{tabla}")[0][0]))
+    s_neto, s_imp, nss_u, curps, telefonos = base.sql(
+        "select sum(neto_pagar)::text as s_neto, sum(importe_pen)::text as s_imp, count(distinct nss) as nss_u, "
+        "count(curp) as curps, count(telefono) as telefonos from public.pensionados")[0]
+    check("suma neto_pagar", sum(Decimal(r["neto_pagar"]) for r in pen if r["neto_pagar"]).quantize(Decimal("0.01")), Decimal(s_neto))
+    check("suma importe_pen", sum(Decimal(r["importe_pen"]) for r in pen if r["importe_pen"]).quantize(Decimal("0.01")), Decimal(s_imp))
+    check("NSS distintos", len({r["nss"] for r in pen}), int(nss_u))
+    check("CURP no vacías", sum(1 for r in pen if r["curp"]), int(curps))
+    check("teléfonos no vacíos", sum(1 for r in pen if r["telefono"]), int(telefonos))
+    esperado = {}
+    for r in wa:
+        k = (int(r["hoja"]), r["status"]); esperado[k] = esperado.get(k, 0) + 1
+    obtenido = {(int(h), s): int(n) for h, s, n in base.sql(
+        "select hoja, status, count(*) from public.whatsapp_verificacion group by 1, 2 order by 1, 2")}
+    check("WhatsApp por hoja y estatus", dict(sorted(esperado.items())), obtenido)
+    check("resumen_general.registros", len(pen), int(base.sql("select registros from public.resumen_general")[0][0]))
+    check("suma resumen_delegacion", len(pen), int(base.sql("select sum(registros) from public.resumen_delegacion")[0][0]))
+
+    # --- Candado (1): permisos dentro de la base ---
+    for tabla in PRIVADAS:
+        rls, lee_anon, lee_auth = base.sql(
+            f"select c.relrowsecurity as rls, has_table_privilege('anon', c.oid, 'select') as anon, "
+        f"has_table_privilege('authenticated', c.oid, 'select') as auth "
+            f"from pg_class c where c.oid = 'public.{tabla}'::regclass")[0]
+        check(f"candado {tabla} (seguridad por filas, sin permiso público)", (True, False, False), (rls, lee_anon, lee_auth))
+    ok = not errores
+    print("Base de datos:", base.terminar(ok))
+
+    # --- Candado (2): prueba real, como la haría la página, con la llave pública ---
+    llave = env.get("SUPABASE_PUBLISHABLE_KEY", "")
+    if llave and ok:
+        url = f"https://{base.ref}.supabase.co/rest/v1/"
+        h = {"apikey": llave, "Accept": "application/json"}
+        if llave.startswith("eyJ"): h["Authorization"] = f"Bearer {llave}"
+        for intento in range(6):  # la API pública tarda unos segundos en ver las tablas nuevas
+            r = requests.get(url + "resumen_delegacion?select=registros", headers=h, timeout=30)
+            if r.status_code == 200 and r.json(): break
+            time.sleep(5)
+        check("la llave pública SÍ lee resumen_delegacion (suma de registros)", len(pen),
+              sum(x["registros"] for x in r.json()) if r.status_code == 200 else f"HTTP {r.status_code}")
+        for tabla in PRIVADAS:
+            r = requests.get(url + f"{tabla}?select=*&limit=1", headers=h, timeout=30)
+            bloqueada = r.status_code in (401, 403, 404) or (r.status_code == 200 and r.json() == [])
+            check(f"la llave pública NO lee {tabla}", True, bloqueada)
+            if not bloqueada: print(f"    respuesta: HTTP {r.status_code}")
+    elif not llave:
+        print("  (sin SUPABASE_PUBLISHABLE_KEY en el .env: se omite la prueba con la llave pública)")
 
     if errores:
-        con.rollback()
-        sys.exit(f"Se encontraron {len(errores)} diferencias; NO se guardó nada en Supabase: {errores}")
-    con.commit()
-    print(f"\nListo. Datos guardados y verificados en Supabase. URL del proyecto: https://{ref}.supabase.co")
-    con.close()
+        sys.exit(f"Se encontraron {len(errores)} diferencias: {errores}")
+    print(f"\nListo. Datos guardados y verificados en Supabase. URL del proyecto: https://{base.ref}.supabase.co")
+
 
 if __name__ == "__main__":
     main()

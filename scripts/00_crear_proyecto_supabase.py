@@ -1,5 +1,7 @@
-"""Paso 0. Crea el proyecto «practica-base-1» en Supabase con la llave personal (SUPABASE_ACCESS_TOKEN del .env)
-y llena en el .env la conexión a la base (SUPABASE_DB_URL) y la llave pública (SUPABASE_PUBLISHABLE_KEY).
+"""Paso 0. Busca (o crea) el proyecto «practica-base-1» en Supabase con la llave personal (SUPABASE_ACCESS_TOKEN del .env)
+y llena en el .env SUPABASE_PROJECT_REF y la llave pública (SUPABASE_PUBLISHABLE_KEY).
+- Si el proyecto ya existe (creado en el panel), lo usa: el paso 2 subirá los datos por la API de Supabase, sin contraseña.
+- Si no existe, lo crea con una contraseña nueva y además llena SUPABASE_DB_URL (conexión directa a la base).
 Nunca imprime contraseñas ni llaves. Si el .env ya tiene SUPABASE_DB_URL, no crea nada.
 Uso: python scripts/00_crear_proyecto_supabase.py [region]   (región por omisión: us-east-1)
 """
@@ -44,6 +46,19 @@ def api(metodo, ruta, token, **kw):
     return r
 
 
+def llave_publica(ref, token):
+    """Llave «publishable» (sb_publishable_…) del proyecto; si no hay, la «anon» antigua. Ambas son públicas por diseño."""
+    for i in range(30):
+        r = api("GET", f"/projects/{ref}/api-keys", token, params={"reveal": "false"})
+        if r.status_code == 200:
+            llaves = r.json()
+            pub = [k for k in llaves if k.get("type") == "publishable"] or [k for k in llaves if k.get("name") == "anon"]
+            if pub and pub[0].get("api_key") and "·" not in pub[0]["api_key"]:
+                return pub[0]["api_key"]
+        time.sleep(10)
+    sys.exit("No pude leer la llave pública del proyecto. Vuelve a intentar en unos minutos.")
+
+
 def main():
     env = leer_env()
     if env.get("SUPABASE_DB_URL"):
@@ -53,24 +68,31 @@ def main():
     if not token.startswith("sbp_"):
         sys.exit("Falta la llave personal en el .env (SUPABASE_ACCESS_TOKEN, empieza con sbp_).")
 
-    r = api("GET", "/organizations", token)
+    r = api("GET", "/projects", token)
     if r.status_code == 401:
         sys.exit("Supabase rechazó la llave personal (401). Genera otra en supabase.com/dashboard/account/tokens.")
     r.raise_for_status()
-    orgs = r.json()
-    if not orgs:
-        sys.exit("Tu cuenta de Supabase no tiene organizaciones. Crea una en el panel y vuelve a correr este paso.")
-    org = orgs[0]
-    print(f"Organización: {org.get('name')} ({len(orgs)} en total; se usa la primera)")
-
-    proyectos = api("GET", "/projects", token).json()
+    proyectos = r.json()
     existente = [p for p in proyectos if p.get("name") == NOMBRE]
     if existente:
-        sys.exit(f"Ya existe un proyecto «{NOMBRE}» (ref {existente[0]['id']}), pero no tengo su contraseña. "
-                 "Bórralo en el panel o pega su conexión en SUPABASE_DB_URL.")
+        ref = existente[0]["id"]
+        print(f"Ya existe el proyecto «{NOMBRE}» (ref {ref}, región {existente[0].get('region')}): se usa ese.")
+        llave = llave_publica(ref, token)
+        escribir_env({"SUPABASE_PROJECT_REF": ref, "SUPABASE_PUBLISHABLE_KEY": llave})
+        print(f"Listo: .env actualizado (proyecto {ref}, llave pública {llave[:15]}…). Los datos se subirán por la API.")
+        return
+
+    # Crear: se necesita la organización (la llave debe tener permiso organizations_read, o haber otro proyecto).
+    r = api("GET", "/organizations", token)
+    if r.status_code == 200 and r.json():
+        org_ref = r.json()[0].get("slug") or r.json()[0].get("id")
+    elif proyectos:
+        org_ref = proyectos[0].get("organization_slug") or proyectos[0].get("organization_id")
+    else:
+        sys.exit("No puedo ver tus organizaciones con esta llave. Crea el proyecto «practica-base-1» en el panel "
+                 "de Supabase y vuelve a correr este paso.")
 
     clave = secrets.token_urlsafe(24)  # letras, números, - y _
-    org_ref = org.get("slug") or org.get("id")
     cuerpo = {"name": NOMBRE, "db_pass": clave, "region": REGION}
     r = None
     for variante in ({"organization_slug": org_ref}, {"organization_id": org_ref}):
@@ -108,19 +130,7 @@ def main():
     host, user = pooler["db_host"], pooler.get("db_user") or f"postgres.{ref}"
     url = f"postgresql://{user}:{clave}@{host}:5432/{pooler.get('db_name', 'postgres')}"  # 5432 = modo sesión
 
-    llave = None
-    for i in range(30):
-        r = api("GET", f"/projects/{ref}/api-keys", token, params={"reveal": "false"})
-        if r.status_code == 200:
-            llaves = r.json()
-            pub = [k for k in llaves if k.get("type") == "publishable"] or [k for k in llaves if k.get("name") == "anon"]
-            if pub and pub[0].get("api_key"):
-                llave = pub[0]["api_key"]
-                break
-        time.sleep(10)
-    if not llave:
-        sys.exit("No pude leer la llave pública del proyecto. Vuelve a intentar en unos minutos.")
-
+    llave = llave_publica(ref, token)
     escribir_env({"SUPABASE_DB_URL": url, "SUPABASE_PUBLISHABLE_KEY": llave})
     print(f"Listo: .env actualizado (conexión por {host}, llave pública {llave[:15]}…).")
     print(f"Panel del proyecto: https://supabase.com/dashboard/project/{ref}")
