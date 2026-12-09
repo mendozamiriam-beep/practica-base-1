@@ -155,14 +155,20 @@ def main():
     pen, wa = filas["pensionados"], filas["whatsapp_verificacion"]
     for tabla in PRIVADAS:
         check(f"filas {tabla}", len(filas[tabla]), int(base.sql(f"select count(*) from public.{tabla}")[0][0]))
-    s_neto, s_imp, nss_u, curps, telefonos = base.sql(
-        "select sum(neto_pagar)::text as s_neto, sum(importe_pen)::text as s_imp, count(distinct nss) as nss_u, "
-        "count(curp) as curps, count(telefono) as telefonos from public.pensionados")[0]
+    s_neto, s_imp, tel10, dom = base.sql(
+        "select sum(neto_pagar)::text as s_neto, sum(importe_pen)::text as s_imp, "
+        "count(*) filter (where telefono_10_digitos) as tel10, count(*) filter (where tiene_domicilio) as dom "
+        "from public.pensionados")[0]
     check("suma neto_pagar", sum(Decimal(r["neto_pagar"]) for r in pen if r["neto_pagar"]).quantize(Decimal("0.01")), Decimal(s_neto))
     check("suma importe_pen", sum(Decimal(r["importe_pen"]) for r in pen if r["importe_pen"]).quantize(Decimal("0.01")), Decimal(s_imp))
-    check("NSS distintos", len({r["nss"] for r in pen}), int(nss_u))
-    check("CURP no vacías", sum(1 for r in pen if r["curp"]), int(curps))
-    check("teléfonos no vacíos", sum(1 for r in pen if r["telefono"]), int(telefonos))
+    check("marca telefono_10_digitos", sum(1 for r in pen if r["telefono_10_digitos"] == "True"), int(tel10))
+    check("marca tiene_domicilio", sum(1 for r in pen if r["tiene_domicilio"] == "True"), int(dom))
+    # Ningún dato que identifique a una persona debe existir en Supabase
+    sensibles = base.sql(
+        "select table_name || '.' || column_name as c from information_schema.columns "
+        "where table_schema = 'public' and column_name in ('nss', 'curp', 'nombre', 'paterno', 'materno', 'telefono', "
+        "'columna1', 'calle', 'tipo_de_via', 'calle2', 'calle01', 'calle3', 'calle5', 'calle4', 'colonia', 'numero') order by 1")
+    check("columnas con datos personales en Supabase", [], [c for (c,) in sensibles])
     esperado = {}
     for r in wa:
         k = (int(r["hoja"]), r["status"]); esperado[k] = esperado.get(k, 0) + 1

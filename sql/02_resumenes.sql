@@ -7,7 +7,6 @@ create table public.resumen_general as
 select
   max(anio) as anio, max(mes) as mes,
   count(*) as registros,
-  count(distinct nss) as nss_unicos,
   count(*) filter (where sexo = 'MUJER') as mujeres,
   count(*) filter (where sexo = 'HOMBRE') as hombres,
   count(*) filter (where sexo is null or sexo not in ('MUJER', 'HOMBRE')) as sexo_sin_dato,
@@ -17,9 +16,8 @@ select
   round(percentile_cont(0.50) within group (order by neto_pagar)::numeric, 2) as neto_mediana,
   round(percentile_cont(0.75) within group (order by neto_pagar)::numeric, 2) as neto_p75,
   percentile_cont(0.5) within group (order by tiempo_serv) as anios_serv_mediana,
-  count(*) filter (where regexp_replace(coalesce(telefono, ''), '\s', '', 'g') ~ '^\d{10}$') as registros_tel_10_digitos,
-  count(distinct regexp_replace(telefono, '\s', '', 'g'))
-    filter (where regexp_replace(coalesce(telefono, ''), '\s', '', 'g') ~ '^\d{10}$') as telefonos_10_digitos_distintos
+  count(*) filter (where telefono_10_digitos) as registros_tel_10_digitos,
+  count(*) filter (where tiene_domicilio) as registros_con_domicilio
 from public.pensionados;
 
 create table public.resumen_delegacion as

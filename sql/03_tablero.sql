@@ -20,7 +20,7 @@ with base as (
   select coalesce(p.ent_pen_des, 'SIN DATO') as delegacion,
          coalesce(p.tip_pen_act_des, 'SIN DATO') as tipo,
          case when p.sexo in ('MUJER', 'HOMBRE') then p.sexo else 'SIN DATO' end as sexo,
-         p.neto_pagar, p.tiempo_serv, p.nss
+         p.neto_pagar, p.tiempo_serv, p.telefono_10_digitos
   from public.pensionados p
 ),
 -- f: todos los filtros. fd: sin el filtro de delegación (para la gráfica de delegaciones). ft: sin el de tipo.
@@ -35,7 +35,7 @@ select jsonb_build_object(
   'general', (
     select jsonb_build_object(
       'registros', count(*),
-      'nss_unicos', count(distinct nss),
+      'tel_10_digitos', case when count(*) >= 10 then count(*) filter (where telefono_10_digitos) end,
       'mujeres', case when count(*) >= 10 then count(*) filter (where sexo = 'MUJER') end,
       'hombres', case when count(*) >= 10 then count(*) filter (where sexo = 'HOMBRE') end,
       'sexo_sin_dato', case when count(*) >= 10 then count(*) filter (where sexo = 'SIN DATO') end,

@@ -1,6 +1,8 @@
 """Paso 1. Convierte el Excel «base nacional whatsapp.xlsx» en CSV limpios (carpeta datos/).
-No cambia ningún valor: solo pone nombres de columna sin espacios, fechas en formato AAAA-MM-DD
-y agrega la fila de Excel de origen para poder rastrear cada registro.
+Pone nombres de columna sin espacios, fechas en formato AAAA-MM-DD y la fila de Excel de origen.
+QUITA LOS DATOS QUE IDENTIFICAN A UNA PERSONA (CURP, NSS, nombre y apellidos, teléfono, Columna1 y domicilio):
+no llegan a los CSV ni a Supabase. En su lugar quedan dos marcas que no identifican a nadie:
+telefono_10_digitos (si el registro tenía un teléfono de 10 dígitos) y tiene_domicilio (si tenía algún dato de domicilio).
 Uso: python scripts/01_excel_a_csv.py "C:/Users/mendo/Downloads/base nacional whatsapp.xlsx" datos
 """
 import sys, os, datetime as dt, warnings
@@ -43,34 +45,44 @@ def limpiar_pensionados(df):
             df[c] = df[c].map(texto)
     return df
 
-pen = limpiar_pensionados(hojas["pensionadosdirectos"])
-s2 = limpiar_pensionados(hojas["Sheet2"])
+# Datos que identifican a una persona: se usan solo para calcular las marcas y luego se quitan.
+SENSIBLES = ["nss", "curp", "nombre", "paterno", "materno", "telefono", "columna1"]
+DOMICILIO = ["calle", "tipo_de_via", "calle2", "calle01", "calle3", "calle5", "calle4", "colonia", "numero"]
+
+def quitar_sensibles(df):
+    tel = df["telefono"].fillna("").astype(str).str.replace(r"\s", "", regex=True)
+    df["telefono_10_digitos"] = tel.str.fullmatch(r"\d{10}")
+    dom = [c for c in DOMICILIO if c in df.columns]
+    if dom:
+        df["tiene_domicilio"] = df[dom].notna().any(axis=1)
+    return df.drop(columns=[c for c in SENSIBLES + DOMICILIO if c in df.columns])
+
+pen0 = limpiar_pensionados(hojas["pensionadosdirectos"])
+s20 = limpiar_pensionados(hojas["Sheet2"])
+# Controles que necesitan los datos sensibles (solo cuentan; no se guardan)
+nss_distintos, nss_repetidos = pen0["nss"].nunique(), int(pen0["nss"].duplicated(keep=False).sum())
+tel0 = pen0["telefono"].fillna("").str.replace(" ", "", regex=False)
+pen, s2 = quitar_sensibles(pen0), quitar_sensibles(s20)
+
 wa = []
 for h in ["1", "2"]:
-    d = hojas[h][["Telefono", "Status"]].dropna(how="all").copy()
-    d.columns = ["telefono", "status"]
+    d = hojas[h][["Status"]].dropna(how="all").copy()   # el teléfono no se guarda: solo hoja, fila y estatus
+    d.columns = ["status"]
     d.insert(0, "fila_excel", d.index + 2)
     d.insert(0, "hoja", int(h))
-    d["telefono"] = d["telefono"].map(texto)
     wa.append(d)
 wa = pd.concat(wa, ignore_index=True)
 
-pen.to_csv(os.path.join(out, "pensionados.csv"), index=False, encoding="utf-8")
-s2.to_csv(os.path.join(out, "pensionados_sheet2.csv"), index=False, encoding="utf-8")
-wa.to_csv(os.path.join(out, "whatsapp_verificacion.csv"), index=False, encoding="utf-8")
+for df, nombre in [(pen, "pensionados"), (s2, "pensionados_sheet2"), (wa, "whatsapp_verificacion")]:
+    quedan = [c for c in SENSIBLES + DOMICILIO if c in df.columns]
+    assert not quedan, f"{nombre} aún trae columnas sensibles: {quedan}"
+    df.to_csv(os.path.join(out, nombre + ".csv"), index=False, encoding="utf-8")
 
 # Resumen de control (sin datos personales)
-print("pensionados:", len(pen), "filas,", len(pen.columns), "columnas")
+print("pensionados:", len(pen), "filas,", len(pen.columns), "columnas:", ", ".join(pen.columns))
 print("pensionados_sheet2:", len(s2), "filas")
-print("whatsapp_verificacion:", len(wa), "filas;", wa.groupby(["hoja", "status"]).size().to_dict())
-for h in [1, 2]:
-    d = wa[wa.hoja == h]
-    print(f"  hoja {h}, primeras 1000: Available =", (d.head(1000).status == "Available").sum(),
-          "| todas:", (d.status == "Available").sum(), "de", len(d))
-tel = pen["telefono"].fillna("").str.replace(" ", "", regex=False)
-print("telefono longitudes (digitos):", tel.map(lambda t: len(t) if t.isdigit() else "no numérico").value_counts().to_dict())
-print("telefonos repetidos (mismo número en >1 registro):", tel[tel.str.isdigit()].duplicated(keep=False).sum())
-watel = wa["telefono"].fillna("").str.replace(" ", "", regex=False)
-print("números de hojas 1-2 que aparecen en pensionados:", watel.isin(set(tel)).sum(), "de", len(wa))
-print("neto_pagar cuantiles:", pen["neto_pagar"].quantile([0, .05, .25, .5, .75, .95, 1]).round(0).to_dict())
-print("tiempo_serv cuantiles:", pen["tiempo_serv"].quantile([0, .25, .5, .75, 1]).to_dict())
+print("whatsapp_verificacion:", len(wa), "filas; columnas:", ", ".join(wa.columns), ";", wa.groupby(["hoja", "status"]).size().to_dict())
+print("quitadas:", ", ".join(SENSIBLES + DOMICILIO))
+print("NSS distintos:", nss_distintos, "| registros con NSS repetido:", nss_repetidos)
+print("telefono_10_digitos:", int(pen["telefono_10_digitos"].sum()), "| tiene_domicilio:", int(pen["tiene_domicilio"].sum()))
+print("teléfonos distintos (10 dígitos):", tel0[tel0.str.fullmatch(r"\d{10}")].nunique())
