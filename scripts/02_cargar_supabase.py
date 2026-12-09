@@ -3,10 +3,11 @@ Dos formas de conectarse (se elige sola según el .env):
   - SUPABASE_DB_URL                              → conexión directa a la base (rápida; todo en una sola transacción).
   - SUPABASE_ACCESS_TOKEN + SUPABASE_PROJECT_REF → API de Supabase (no necesita la contraseña de la base).
 Nunca imprime contraseñas ni llaves.
-Uso: python scripts/02_cargar_supabase.py                    (carga y verifica)
+Uso: python scripts/02_cargar_supabase.py                    (carga, crea resúmenes y función del tablero, y verifica)
+     python scripts/02_cargar_supabase.py --sin-carga        (no vuelve a subir los datos: rehace resúmenes y función, y verifica)
      python scripts/02_cargar_supabase.py --solo-verificar   (solo verifica lo que ya está en Supabase)
 """
-import os, sys, csv, re, time
+import os, sys, csv, re, time, json
 from decimal import Decimal
 import requests
 
@@ -130,17 +131,19 @@ def main():
         sys.exit("Falta SUPABASE_DB_URL, o SUPABASE_ACCESS_TOKEN + SUPABASE_PROJECT_REF, en el .env (corre antes el paso 0).")
 
     solo_verificar = "--solo-verificar" in sys.argv
-    if not solo_verificar:
+    cargar = not solo_verificar and "--sin-carga" not in sys.argv
+    if cargar:
         base.sql(leer_sql("01_tablas.sql")); print("  SQL aplicado: 01_tablas.sql")
     filas = {}
     for tabla, archivo in TABLAS:
         ruta = os.path.join(RAIZ, "datos", archivo)
-        if not solo_verificar:
+        if cargar:
             base.cargar(tabla, ruta)
         with open(ruta, encoding="utf-8", newline="") as f:
             filas[tabla] = list(csv.DictReader(f))
     if not solo_verificar:
-        base.sql(leer_sql("02_resumenes.sql")); print("  SQL aplicado: 02_resumenes.sql")
+        for archivo in ["02_resumenes.sql", "03_tablero.sql"]:
+            base.sql(leer_sql(archivo)); print("  SQL aplicado:", archivo)
 
     # --- Verificación: lo que quedó en Supabase debe ser idéntico a los CSV ---
     errores = []
@@ -169,6 +172,20 @@ def main():
     check("resumen_general.registros", len(pen), int(base.sql("select registros from public.resumen_general")[0][0]))
     check("suma resumen_delegacion", len(pen), int(base.sql("select sum(registros) from public.resumen_delegacion")[0][0]))
 
+    # --- Función del tablero: mismas cifras que los resúmenes, y montos ocultos en grupos chicos ---
+    tab = json.loads(base.sql("select public.tablero()::text as t")[0][0])
+    check("tablero(): registros", len(pen), tab["general"]["registros"])
+    check("tablero(): suma por delegación", len(pen), sum(d["registros"] for d in tab["por_delegacion"]))
+    check("tablero(): suma por rango", len(pen), sum(d["registros"] for d in tab["por_rango"]))
+    med = base.sql("select neto_mediana::text as m from public.resumen_general")[0][0]
+    check("tablero(): mediana neta = resumen_general", Decimal(med), Decimal(str(tab["general"]["neto_mediana"])))
+    chico = json.loads(base.sql("select public.tablero(p_tipo => 'INVALIDEZ CUENTA INDIVIDUAL')::text as t")[0][0])
+    check("tablero(grupo de 1): sin mediana ni rangos", (1, None, None),
+          (chico["general"]["registros"], chico["general"]["neto_mediana"], chico["por_rango"]))
+    mujeres_cdmx = base.sql("select count(*) as n from public.pensionados where ent_pen_des = 'DELEGACION EN LA ZONA ORIENTE DEL D.F.' and sexo = 'MUJER'")[0][0]
+    filtro = json.loads(base.sql("select public.tablero(p_delegacion => 'DELEGACION EN LA ZONA ORIENTE DEL D.F.', p_sexo => 'MUJER')::text as t")[0][0])
+    check("tablero(CDMX oriente, mujeres): registros", int(mujeres_cdmx), filtro["general"]["registros"])
+
     # --- Candado (1): permisos dentro de la base ---
     for tabla in PRIVADAS:
         rls, lee_anon, lee_auth = base.sql(
@@ -191,6 +208,9 @@ def main():
             time.sleep(5)
         check("la llave pública SÍ lee resumen_delegacion (suma de registros)", len(pen),
               sum(x["registros"] for x in r.json()) if r.status_code == 200 else f"HTTP {r.status_code}")
+        r = requests.post(url + "rpc/tablero", headers={**h, "Content-Type": "application/json"}, json={}, timeout=60)
+        check("la llave pública SÍ usa la función del tablero (registros)", len(pen),
+              r.json()["general"]["registros"] if r.status_code == 200 else f"HTTP {r.status_code}")
         for tabla in PRIVADAS:
             r = requests.get(url + f"{tabla}?select=*&limit=1", headers=h, timeout=30)
             bloqueada = r.status_code in (401, 403, 404) or (r.status_code == 200 and r.json() == [])
